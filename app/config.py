@@ -72,7 +72,7 @@ def save_config(folder: Path, changes: dict) -> None:
 
 
 def load_fields(folder: Path):
-    """Return (stages, fields). A fields.json in the data folder wins over the built-in one."""
+    """Return (stages, fields, whether testers are assigned to projects). A fields.json in the data folder wins over the built-in one."""
     path = folder / "fields.json"
     if not path.exists():
         path = APP_DIR / "fields.json"
@@ -93,7 +93,7 @@ def load_fields(folder: Path):
             raise ConfigError(f"{path}: choice field {key!r} needs options")
     if CORE_FIELDS - seen:
         raise ConfigError(f"{path}: these fields can be renamed but not removed: {sorted(CORE_FIELDS - seen)}")
-    return stages, fields
+    return stages, fields, spec.get("assign_testers") is True
 
 
 def template_path(folder: Path) -> Path:

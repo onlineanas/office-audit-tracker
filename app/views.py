@@ -51,7 +51,7 @@ def get_project(pid):
 
 
 def every_key():
-    return {f["key"] for f in M().fields} | {"testers"} | ({"stage"} if M().stages else set())
+    return {f["key"] for f in M().fields} | ({"testers"} if M().assign else set()) | ({"stage"} if M().stages else set())
 
 
 def editable(p):
@@ -60,7 +60,7 @@ def editable(p):
         return set()
     if is_manager():
         return every_key()
-    if g.user["role"] == "tester" and g.user["id"] in p["tester_ids"]:
+    if M().assign and g.user["role"] == "tester" and g.user["id"] in p["tester_ids"]:
         return M().tester_keys
     return set()
 
@@ -164,7 +164,7 @@ def projects():
     page = min(page, pages)
     rows = M().search(g.db, g.user, args, today, PAGE, (page - 1) * PAGE)
     views = [("", "All"), ("register_now", "Register now"), ("scheduled", "Scheduled"), ("new", "New to you")]
-    if g.user["role"] != "viewer":
+    if M().assign and g.user["role"] != "viewer":
         views.insert(1, ("mine", "Assigned to me"))
     if is_admin():
         views.append(("archived", "Archived"))
@@ -249,6 +249,8 @@ def check_process(values, old, errors):
 
 def picked_testers():
     """(ids, valid) from the form."""
+    if not M().assign:
+        return [], True
     valid = {u["id"] for u in people()}
     ids = {int(i) for i in request.form.getlist("testers") if i.isdecimal() and len(i) < 12}
     return sorted(ids & valid), ids <= valid
@@ -460,7 +462,7 @@ def calendar():
     year, month = (int(m[1]), int(m[2])) if m else (today.year, today.month)
     if not (1990 <= year <= 2100 and 1 <= month <= 12):
         year, month = today.year, today.month
-    mine = request.args.get("mine") == "1"
+    mine = M().assign and request.args.get("mine") == "1"
     weeks = cal.Calendar(0).monthdatescalendar(year, month)
     # NEW is fixed text; every value is bound.
     sql = ("SELECT e.*, json_extract(p.data,'$.project_name') name, json_extract(p.data,'$.client_name') client, p.start_date, "
@@ -636,7 +638,7 @@ def users():
             error = "Username: 3 to 40 letters, numbers, dots, dashes or underscores."
         elif not 1 <= len(full) <= 80:
             error = "Enter the person's name (up to 80 characters)."
-        elif role not in auth.ROLES:
+        elif role not in auth.roles(M()):
             error = "Choose a role."
         elif name_taken(full):
             error = SAME_NAME.format(full)
@@ -665,7 +667,7 @@ def users_page(error=None, shown=None):
     rows = g.db.execute("SELECT u.*, (SELECT COUNT(*) FROM project_testers t JOIN projects p ON p.id=t.project_id "
                         "WHERE t.user_id=u.id AND p.archived=0) AS n, (SELECT MAX(at) FROM activity a WHERE a.user_name=u.username "
                         "AND a.event='Signed in') AS last FROM users u ORDER BY u.active DESC, u.full_name COLLATE NOCASE").fetchall()
-    return render_template("users.html", rows=rows, error=error, shown=shown, help=auth.ROLE_HELP, form=request.form), 400 if error else 200
+    return render_template("users.html", rows=rows, error=error, shown=shown, help=auth.ROLE_HELP, roles=auth.roles, form=request.form), 400 if error else 200
 
 
 @bp.post("/users/<int(max=2147483647):uid>/<any(save,reset):action>")
@@ -685,7 +687,7 @@ def user_action(uid, action):
         return users_page(shown=(u["username"], pw))
     role, active = request.form.get("role", ""), request.form.get("active") == "1"
     full = " ".join(clean_text(request.form.get("full_name", "")).split())
-    if role not in auth.ROLES or not 1 <= len(full) <= 80:
+    if role not in auth.roles(M(), u["role"]) or not 1 <= len(full) <= 80:
         return users_page("Enter a name and choose a role.")
     if full != u["full_name"] and name_taken(full, uid):
         log_event("User not changed", "Name already used", "failed")

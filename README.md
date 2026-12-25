@@ -12,7 +12,7 @@ A web app that replaces the Excel audit tracker. It runs on one office PC, and e
 - Colours closed and scheduled rows and changed cells, on screen and in the Excel export
 - Exports to the office's own Excel layout, with its colours, widths, borders and number formats
 - Imports the existing Excel file, or cells pasted from Excel, and shows problems before saving anything
-- Searches everything while you type: name, client, code, tester, date
+- Searches everything while you type: every field, including auditors, AMBAK number, address, scope and remarks
 - Shows audit periods and report dates on a calendar
 - Highlights what others changed since you last looked, and keeps who changed what, when, with old and new values
 - Logs every request, including failed and blocked ones, with user, IP address, browser, language and device ID
@@ -117,14 +117,12 @@ If the PC's name or IP address changes, run `new-certificate` (see [Admin comman
 
 1. **Users**: add everyone with a role. Each gets a one-time password that is shown once.
 2. **Import**: choose your current Excel file, check the rows and import. Dates are read day first.
-3. Assign testers to the projects that are still running.
-4. **Fields**: add anything the office sheet lacks.
+3. **Fields**: add anything the office sheet lacks.
 
 | Role | Can do |
 |---|---|
 | Admin | Everything, including users, fields, archive, activity log and backups |
-| Manager | Add, edit, assign, import and export; enter AMBAK numbers and mark uploads |
-| Tester | View and export all; on assigned projects, change audit progress, report dates, overall status and remarks |
+| Manager | Add, edit, import and export; enter AMBAK numbers, mark uploads and close projects |
 | Viewer | View and export |
 
 Tell staff that activity is recorded. The sign-in page also says so.
@@ -200,7 +198,7 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 
 Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades.
 
-The app can also follow stages and planning dates, which are off because the office tracks work orders elsewhere. To use them, fill `"stages"` in that copy, for example `["Proposal", "Testing", "Closed"]`, and remove `"hidden": true` from the date fields.
+The app can also follow stages, planning dates and assigned testers. They are off because the office tracks that work elsewhere. To use them, fill `"stages"` in that copy, for example `["Proposal", "Testing", "Closed"]`, and remove `"hidden": true` from the date fields, or set `"assign_testers"` to `true`. The Tester role then lets assigned people update progress, report dates, overall status and remarks.
 
 ## If something goes wrong
 

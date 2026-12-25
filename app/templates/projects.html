@@ -12,8 +12,8 @@
   <h1>Projects</h1>
   <form class="search" id="search" role="search" action="{{ url_for('main.projects') }}">
     {% for k in ('view', 'stage', 'sort', 'dir') %}{% if args.get(k) %}<input type="hidden" name="{{ k }}" value="{{ args[k] }}">{% endif %}{% endfor %}
-    <span class="find">{{ m.icon('search') }}<input type="search" name="q" value="{{ args.q }}" placeholder="Search name, client, code, tester, date…" aria-label="Search projects" maxlength="200"></span>
-    <select name="tester" aria-label="Tester"><option value="">Any tester</option>{% for u in people %}<option value="{{ u.id }}"{% if args.tester == u.id|string %} selected{% endif %}>{{ u.full_name }}{{ '' if u.active else ' (disabled)' }}</option>{% endfor %}</select>
+    <span class="find">{{ m.icon('search') }}<input type="search" name="q" value="{{ args.q }}" placeholder="Search anything: name, client, auditor, AMBAK number, address…" aria-label="Search projects" maxlength="200"></span>
+    {% if model.assign %}<select name="tester" aria-label="Tester"><option value="">Any tester</option>{% for u in people %}<option value="{{ u.id }}"{% if args.tester == u.id|string %} selected{% endif %}>{{ u.full_name }}{{ '' if u.active else ' (disabled)' }}</option>{% endfor %}</select>{% endif %}
     <button class="nojs">Search</button>
   </form>
   <div class="actions">
@@ -22,7 +22,7 @@
       <div id="export-links">
         <a href="{{ url_for('main.export') }}">Every project, office format</a>
         <a data-filtered href="{{ link().replace('/projects', '/export', 1) }}">Only what is listed now</a>
-        <a href="{{ url_for('main.export', details=1) }}">Every project, plus a sheet with stage, testers and planning dates</a>
+        <a href="{{ url_for('main.export', details=1) }}">Every project, plus a sheet with who changed it last</a>
       </div>
     </details>
     {% if is_manager() %}<a class="button main" href="{{ url_for('main.new_project') }}">{{ m.icon('plus') }}Add project</a>{% endif %}
@@ -60,7 +60,7 @@
     <thead><tr>
       {{ th('id', 'Sl No') }}
       {% for f in model.sheet %}{{ th(f.key, f.label, model.heading_notes.get(f.key)) }}{% endfor %}
-      {% if model.stages %}{{ th('stage', 'Stage') }}{% endif %}{{ th('start', 'Start Date') }}<th scope="col">Assigned Testers</th>{% for f in model.extra %}{{ th(f.key, f.label) }}{% endfor %}{{ th('updated', 'Last Change') }}
+      {% if model.stages %}{{ th('stage', 'Stage') }}{% endif %}{{ th('start', 'Start Date') }}{% if model.assign %}<th scope="col">Assigned Testers</th>{% endif %}{% for f in model.extra %}{{ th(f.key, f.label) }}{% endfor %}{{ th('updated', 'Last Change') }}
     </tr></thead>
     <tbody>
     {% for p in rows %}
@@ -73,7 +73,7 @@
       <td class="{{ f.type }}{{ ' changed' if f.key in p.to_upload }}">{% if f.key == 'ambak_audit_number' and not p.data.get(f.key) %}<span class="none">Not yet</span>{{ m.register(p) }}{% else %}{{ m.value(f, p.data.get(f.key)) }}{% endif %}</td>
       {% endif %}
       {% endfor %}
-      {% if model.stages %}<td>{{ m.stage(p.stage) }}</td>{% endif %}<td class="date">{{ p.start_date|day }}</td><td>{{ p.testers|join(', ') }}</td>
+      {% if model.stages %}<td>{{ m.stage(p.stage) }}</td>{% endif %}<td class="date">{{ p.start_date|day }}</td>{% if model.assign %}<td>{{ p.testers|join(', ') }}</td>{% endif %}
       {% for f in model.extra %}<td class="date">{{ model.show(f.key, p.data.get(f.key)) }}</td>{% endfor %}
       {{ changed(p) }}
     </tr>
@@ -83,7 +83,7 @@
   {% else %}
   <table class="list">
     <thead><tr>
-      {{ th('id', 'Sl No') }}{{ th('project_name', 'Project') }}{{ th('stage', 'Stage') if model.stages else th('ambak_audit_number', 'AMBAK number') }}{{ th('client_name', 'Client') }}{{ th('audit_type', 'Audit') }}<th scope="col">Testers</th>{{ th('start', 'Start date') }}{{ th('overall_status', 'Overall') }}{{ th('updated', 'Last change') }}
+      {{ th('id', 'Sl No') }}{{ th('project_name', 'Project') }}{{ th('stage', 'Stage') if model.stages else th('ambak_audit_number', 'AMBAK number') }}{{ th('client_name', 'Client') }}{{ th('audit_type', 'Audit') }}<th scope="col">Auditors</th>{{ th('start', 'Start date') }}{{ th('overall_status', 'Overall') }}{{ th('updated', 'Last change') }}
     </tr></thead>
     <tbody>
     {% for p in rows %}
@@ -93,7 +93,7 @@
       <td>{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{{ p.data.ambak_audit_number or 'Not yet' }}{% if not p.data.ambak_audit_number %}{{ m.register(p) }}{% endif %}{% if p.to_upload %}<small class="warn">Changed since upload</small>{% endif %}{% endif %}</td>
       <td>{{ p.data.client_name }}</td>
       <td>{{ p.data.audit_type }}</td>
-      <td>{{ p.testers|join(', ') or '–' }}</td>
+      <td class="lines">{{ p.data.auditor_names or '–' }}</td>
       <td class="date">{{ p.start_date|day or '–' }}</td>
       <td>{% if p.data.overall_status %}{{ m.status(p.data.overall_status) }}{% endif %}</td>
       {{ changed(p) }}

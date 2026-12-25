@@ -21,7 +21,7 @@
   {% if mine %}<fieldset id="part{{ loop.index }}"><legend>{{ group }}</legend>{% if loop.first and 'project_name' in allowed %}<div class="field"><label for="sl-no">Sl No</label><input id="sl-no" value="{{ p.id if p else 'Given when you save' }}" disabled></div>{% endif %}{% for f in mine %}
     {% if f.pick %}{{ m.picker(f, v.get(f.key), errors, theirs) }}
     {% elif f.contact and entry.contact(v.get(f.key)) is not none %}{{ m.person(f, entry.contact(v.get(f.key)), errors, theirs) }}
-    {% elif f.key in entry.VERSIONS and rows is not none %}{% if f.key == 'report_status' %}{{ m.versions([model.by_key.auditor_names, model.by_key.auditing_period, f], rows, allowed, errors, theirs) }}{% endif %}
+    {% elif f.key in entry.VERSIONS and rows is not none %}{% if f.key == 'report_status' %}{{ m.versions([model.by_key.auditor_names, model.by_key.auditing_period, f], rows, allowed, errors, theirs, p and model.state(p) == 'closed' and not again) }}{% endif %}
     {% else %}{{ m.field(f, v, errors, suggest, theirs) }}{% endif %}
     {% endfor %}</fieldset>{% endif %}
   {% endfor %}

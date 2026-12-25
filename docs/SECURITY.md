@@ -5,7 +5,7 @@ Version 1.1.0, tested 26 December 2026. The tests run with `python -m pytest`; t
 | Threat | Protection | How it was tested | Result |
 |---|---|---|---|
 | Unauthorised access | Sign-in on every page; the server checks the role on every request | Every page and action opened without signing in and with each lower role. A new page without a permission test fails the build | Pass |
-| Tester changing others' work | Only assigned projects, only listed fields | Forged forms for other projects and for forbidden fields | Pass |
+| Staff changing what they may not | Viewers change nothing; with assigned testers switched on, only their projects and listed fields | Forged forms for other projects and for forbidden fields | Pass |
 | Password guessing | scrypt hashes; at least 12 characters; 5 failures lock the account for 5 minutes, 30 lock the address | Repeated wrong sign-ins, also from another address, and the time limit | Pass |
 | Finding valid usernames | Same answer for unknown and known names | Compared both answers | Pass |
 | SQL injection | Values are bound, never pasted into SQL | Attack strings in sign-in, search, sort, filters, project fields and the log filter | Pass |

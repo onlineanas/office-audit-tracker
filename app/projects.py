@@ -41,8 +41,8 @@ def clean_text(value):
 
 
 class Model:
-    def __init__(self, stages, fields):
-        self.stages, self.base = stages, fields
+    def __init__(self, stages, fields, assign=False):
+        self.stages, self.base, self.assign = stages, fields, assign
         self._use([], {})
 
     def _use(self, custom, labels):
@@ -354,10 +354,10 @@ class Model:
         if args.get("stage") in self.stages:
             where.append("p.stage=?")
             params.append(args["stage"])
-        if args.get("tester", "").isdecimal():
+        if self.assign and args.get("tester", "").isdecimal():
             where.append("EXISTS(SELECT 1 FROM project_testers t WHERE t.project_id=p.id AND t.user_id=?)")
             params.append(int(args["tester"][:12]))
-        if view == "mine":
+        if view == "mine" and self.assign:
             where.append("EXISTS(SELECT 1 FROM project_testers t WHERE t.project_id=p.id AND t.user_id=?)")
             params.append(user["id"])
         elif view == "new":

@@ -6,7 +6,7 @@
   <div><h1>{{ p.data.project_name|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% endif %}{% for x in (p.data.project_code, p.data.client_name) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
   <div class="actions">
     {% if is_admin() %}<form method="post" action="{{ url_for('main.archive', pid=p.id, action='restore' if p.archived else 'archive') }}">{{ m.token() }}<button>{{ 'Restore' if p.archived else 'Archive' }}</button></form>{% endif %}
-    {% if is_manager() and allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id, reverify=1) }}#versions">{{ m.icon('plus') }}Re-verification</a>{% endif %}
+    {% if is_manager() and allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id, reverify=1) }}#versions">{{ m.icon('plus') }}{{ 'Reopen for re-verification' if model.state(p) == 'closed' else 'Re-verification' }}</a>{% endif %}
     {% if allowed %}<a class="button main" href="{{ url_for('main.edit_project', pid=p.id) }}">{{ m.icon('edit') }}{{ 'Edit' if is_manager() else 'Update status' }}</a>{% endif %}
   </div>
 </div>
@@ -53,8 +53,8 @@
     {% endfor %}
   </div>
   <aside>
-    <section{% if 'testers' in fresh %} class="fresh"{% endif %}><h2>Assigned testers</h2>
-      <p>{{ p.testers or 'Nobody yet' }}{% if not p.testers and is_manager() %}. <a href="{{ url_for('main.edit_project', pid=p.id) }}#testers">Assign someone</a>{% endif %}</p></section>
+    {% if model.assign %}<section{% if 'testers' in fresh %} class="fresh"{% endif %}><h2>Assigned testers</h2>
+      <p>{{ p.testers or 'Nobody yet' }}{% if not p.testers and is_manager() %}. <a href="{{ url_for('main.edit_project', pid=p.id) }}#testers">Assign someone</a>{% endif %}</p></section>{% endif %}
     <section><h2>History</h2>
       <ol class="history">
       {% for h in history %}

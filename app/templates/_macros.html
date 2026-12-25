@@ -74,7 +74,7 @@
   <td><input type="date" name="v_report" value="{{ r.report }}" aria-label="Report date" min="1990-01-01" max="2100-12-31"></td>
 </tr>
 {% endmacro %}
-{% macro versions(fields, rows, allowed, errors, theirs) %}
+{% macro versions(fields, rows, allowed, errors, theirs, closed) %}
 <div class="field wide versions" id="versions">
   <div class="scroll"><table class="entry">
     <thead><tr><th scope="col">Version</th>
@@ -82,7 +82,7 @@
       <tr class="parts"><td></td><td></td><td>Start (expected start, if planned)</td><td>Completion</td><td></td></tr></thead>
     <tbody>{% for r in rows %}{{ version_row(r, allowed) }}{% endfor %}</tbody>
   </table></div>
-  {% if 'auditor_names' in allowed %}<button type="button" class="link" id="add-version" hidden>Add next version</button>{% endif %}
+  {% if closed %}<small>This project is closed. To add a version, choose Reopen for re-verification on its page.</small>{% elif 'auditor_names' in allowed %}<button type="button" class="link" id="add-version" hidden>Add next version</button>{% endif %}
   {% for f in fields %}
   {% if errors.get(f.key) %}<p class="err">{{ errors[f.key] }}</p>{% endif %}
   {% if f.key in theirs %}<p class="their">Theirs, {{ f.label }}: <span>{{ theirs[f.key] or '(empty)' }}</span></p>{% endif %}

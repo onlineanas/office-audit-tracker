@@ -9,21 +9,21 @@
   {% set f = form if error and request.endpoint == 'main.users' else {} %}
   <label>Full name<input name="full_name" value="{{ f.full_name }}" maxlength="80" required></label>
   <label>Username<input name="username" value="{{ f.username }}" maxlength="40" autocomplete="off" autocapitalize="none" required></label>
-  <label>Role<select name="role">{% for k, t in ROLES.items() %}<option value="{{ k }}"{% if (f.role or 'tester') == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  <label>Role<select name="role">{% for k, t in roles(model).items() %}<option value="{{ k }}"{% if (f.role or 'viewer') == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
   <button class="main">Add user</button>
 </form>
 <div class="scroll"><table class="list people">
-  <thead><tr><th scope="col">Username</th><th scope="col">Name, role and access</th><th scope="col">Projects</th><th scope="col">Last sign-in</th><th scope="col">Password</th></tr></thead>
+  <thead><tr><th scope="col">Username</th><th scope="col">Name, role and access</th>{% if model.assign %}<th scope="col">Projects</th>{% endif %}<th scope="col">Last sign-in</th><th scope="col">Password</th></tr></thead>
   <tbody>{% for u in rows %}<tr{% if not u.active %} class="off"{% endif %}>
     <th scope="row">{{ u.username }}</th>
     <td><form method="post" class="inline" action="{{ url_for('main.user_action', uid=u.id, action='save') }}">{{ m.token() }}
       <input name="full_name" value="{{ u.full_name }}" aria-label="Name of {{ u.username }}" maxlength="80" required>
-      <select name="role" aria-label="Role of {{ u.username }}">{% for k, t in ROLES.items() %}<option value="{{ k }}"{% if u.role == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+      <select name="role" aria-label="Role of {{ u.username }}">{% for k, t in roles(model, u.role).items() %}<option value="{{ k }}"{% if u.role == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
       <select name="active" aria-label="Access of {{ u.username }}"><option value="1">Active</option><option value="0"{% if not u.active %} selected{% endif %}>Disabled</option></select>
       <button>Save</button></form></td>
-    <td class="num">{{ u.n }}</td><td class="when">{{ u.last|local or 'Never' }}</td>
+    {% if model.assign %}<td class="num">{{ u.n }}</td>{% endif %}<td class="when">{{ u.last|local or 'Never' }}</td>
     <td>{% if u.id != g.user.id %}<form method="post" action="{{ url_for('main.user_action', uid=u.id, action='reset') }}">{{ m.token() }}<button>New password</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div>
 <h2>What each role can do</h2>
-<dl class="roles">{% for k, t in ROLES.items() %}<div><dt>{{ t }}</dt><dd>{{ help[k] }}</dd></div>{% endfor %}</dl>
+<dl class="roles">{% for k, t in roles(model).items() %}<div><dt>{{ t }}</dt><dd>{{ help[k] }}</dd></div>{% endfor %}</dl>
 {% endblock %}

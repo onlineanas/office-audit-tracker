@@ -25,6 +25,7 @@ def fill(app, count=48):
     with db.tx(con):
         ids = {}
         for name, full, role in PEOPLE:
+            role = "manager" if role == "tester" and not model.assign else role
             ids[name], _ = auth.create_user(con, name, full, role, PASSWORD)
             con.execute("UPDATE users SET must_change=0 WHERE id=?", (ids[name],))
         boss = con.execute("SELECT * FROM users WHERE username='meera'").fetchone()

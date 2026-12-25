@@ -1,5 +1,6 @@
 {
   "stages": [],
+  "assign_testers": false,
   "fields": [
     {"key": "entry_date", "label": "Date & Month", "type": "date", "group": "Project", "header": "Date & Month"},
     {"key": "po_number", "label": "PO Number / Tender", "type": "text", "group": "Project", "header": "PO Number / Tender"},

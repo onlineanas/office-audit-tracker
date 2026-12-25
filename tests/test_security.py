@@ -50,7 +50,7 @@ def test_roles_are_enforced_on_the_server(browser, add, name):
 
 
 @pytest.mark.parametrize("name,own,other", [("boss", 302, 302), ("mona", 302, 302), ("tara", 302, 403), ("vik", 403, 403)])
-@pytest.mark.stages
+@pytest.mark.work
 def test_who_may_change_a_project(browser, add, uid, con, name, own, other):
     """The whole permission table of section 3, for a project assigned to tara and one that is not."""
     b = browser(name)
@@ -188,7 +188,7 @@ def test_script_injection_is_escaped_everywhere(browser, add, uid):
 
 
 # ---------- forged requests ----------
-@pytest.mark.stages
+@pytest.mark.work
 def test_posts_need_the_form_token(browser, add, con):
     add()
     b = browser("boss")

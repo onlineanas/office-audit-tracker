@@ -54,11 +54,11 @@ STAGES = ["Proposal", "Work order", "Assigned", "Testing", "Report", "Delivered"
 
 @pytest.fixture
 def app(folder, request):
-    if request.node.get_closest_marker("stages"):
+    if request.node.get_closest_marker("work"):
         spec = json.loads((APP_DIR / "fields.json").read_text(encoding="utf-8"))
         for f in spec["fields"]:
             f.pop("hidden", None)
-        (folder / "fields.json").write_text(json.dumps({**spec, "stages": STAGES}), encoding="utf-8")
+        (folder / "fields.json").write_text(json.dumps({**spec, "stages": STAGES, "assign_testers": True}), encoding="utf-8")
     app = create_app(folder)
     con = db.connect(folder)
     with db.tx(con):

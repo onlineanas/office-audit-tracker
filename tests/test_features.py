@@ -24,6 +24,7 @@ def test_first_start_makes_one_time_admin_password(folder, browser, app):
     assert not (folder / "FIRST-LOGIN.txt").exists()
 
 
+@pytest.mark.work
 def test_admin_adds_resets_and_disables_a_user(browser, con):
     boss = browser("boss")
     page = text(boss.post("/users", {"username": "new.person", "full_name": "New Person", "role": "tester"}))
@@ -73,7 +74,7 @@ def test_add_and_edit(browser, add):
     ({"entry_date": "31-02-2026"}, "is not a date"), ({"due_date": "soon"}, "is not a date"),
     ({"overall_status": "Maybe"}, "is not one of"), ({"stage": "Flying"}, "Choose a stage"),
     ({"project_name": "x" * 301}, "Too long"), ({"testers": "9999"}, "no longer available")])
-@pytest.mark.stages
+@pytest.mark.work
 def test_invalid_values_are_refused_and_typing_is_kept(browser, con, bad, msg):
     r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal", "remarks": "keep me", **bad})
     assert r.status_code == 400 and msg in text(r) and "keep me" in text(r)
@@ -122,7 +123,7 @@ def test_unusual_but_valid_text_is_kept(browser, con, value):
     assert m.get("/export").status_code == 200
 
 
-@pytest.mark.stages
+@pytest.mark.work
 def test_every_date_field_refuses_nonsense(browser, app):
     m = browser("mona")
     for f in (f for f in app.config["MODEL"].fields if f["type"] == "date"):
@@ -132,7 +133,7 @@ def test_every_date_field_refuses_nonsense(browser, app):
 
 
 # ---------- FR3 search ----------
-@pytest.mark.stages
+@pytest.mark.work
 def test_search_finds_only_matches(browser, add, uid):
     add(project_name="ALPHA/WEB", project_code="C-100", entry_date="2026-08-12")
     add(project_name="BETA/API", testers=[uid["tara"]], stage="Testing", remarks="100% done_now")
@@ -226,7 +227,7 @@ def test_recent_changes_are_marked(browser, add):
 
 
 # ---------- FR6 calendar ----------
-@pytest.mark.stages
+@pytest.mark.work
 def test_calendar_puts_dates_on_the_right_day(browser, add):
     pid = add(ambak_audit_number="A1", work_order_date="2026-03-05", due_date="2026-03-20", auditing_period="Version 2 - 10-03-2026 to- 12-03-2026",
               report_status="Version 2 - 15-03-2026")
@@ -250,7 +251,7 @@ def test_dates_are_day_first():
 
 
 # ---------- roles and workflow ----------
-@pytest.mark.stages
+@pytest.mark.work
 def test_tester_updates_only_own_projects_and_fields(browser, add, uid):
     mine, other = add(testers=[uid["tara"]]), add(testers=[uid["theo"]])
     t = browser("tara")
@@ -264,6 +265,7 @@ def test_tester_updates_only_own_projects_and_fields(browser, add, uid):
     assert t.post(f"/projects/{other}/stage", {"stage": "Closed"}).status_code == 403
 
 
+@pytest.mark.work
 def test_disabled_tester_stays_on_the_project_when_it_is_edited(browser, add, uid, con):
     pid = add(testers=[uid["tara"]])
     browser("boss").post(f"/users/{uid['tara']}/save", {"full_name": "Tara Test", "role": "tester", "active": "0"})
@@ -271,6 +273,7 @@ def test_disabled_tester_stays_on_the_project_when_it_is_edited(browser, add, ui
     assert con.execute("SELECT user_id FROM project_testers").fetchone()[0] == uid["tara"]
 
 
+@pytest.mark.work
 def test_two_testers_with_the_same_name(browser, add, uid, con):
     """Found on the office PC: a swap between namesakes was lost."""
     con.execute("UPDATE users SET full_name='Same Name' WHERE username IN ('tara','theo')")
@@ -279,6 +282,7 @@ def test_two_testers_with_the_same_name(browser, add, uid, con):
     assert [r[0] for r in con.execute("SELECT user_id FROM project_testers")] == [uid["theo"]]
 
 
+@pytest.mark.work
 def test_full_names_are_unique(browser, uid):
     boss = browser("boss")
     r = boss.post("/users", {"username": "tara2", "full_name": "tara  TEST", "role": "tester"})
@@ -477,10 +481,12 @@ def test_closing_a_project(browser, add, con):
     assert (d["ambak_status"], d["overall_status"], d["certificate_status"], d["certificate_number"]) == ("Finalized", "Completed", "Issued", "CERT-9")
     page = text(v.get("/projects?view=closed"))
     assert "ACME" in page and 'class="closed' in page and not in_list(v, "at_cert")
+    assert 'id="add-version"' not in text(m.get(f"/projects/{pid}/edit"))
     # a later re-verification opens it again with the same number
     assert '<option selected value="Added">' in text(m.get(f"/projects/{pid}/edit?reverify=1"))
 
 
+@pytest.mark.work
 def test_tester_fills_in_report_dates_only(browser, add, uid, con):
     pid = add(testers=[uid["tara"]], auditor_names="Version 1 - Tara", auditing_period="Version 1 - 01-02-2026")
     t = browser("tara")
@@ -490,6 +496,33 @@ def test_tester_fills_in_report_dates_only(browser, add, uid, con):
     assert stored(con, pid)["report_status"] == "Version 1 - 09-02-2026"
     assert t.post(f"/projects/{pid}/edit", {"version": "2", "v_no": "1", "v_auditors": "Hacked"}).status_code == 403
     assert t.post(f"/projects/{pid}/edit", {"version": "2", "audit_type_shown": "1", "audit_type": "WEB"}).status_code == 403
+
+
+def test_no_work_assignment(browser, add, con, uid):
+    """Staff work is tracked elsewhere: no testers to pick, filter or give rights to."""
+    pid = add(testers=[uid["tara"]])
+    assert con.execute("SELECT COUNT(*) FROM project_testers").fetchone()[0] == 0
+    b = browser("boss")
+    for url in ("/projects", "/projects?cols=short", f"/projects/{pid}", "/projects/new", "/calendar", "/fields", "/users"):
+        page = text(b.get(url))
+        assert not re.search(r"[Aa]ssigned|Any tester|name=\"testers?\"", page), url
+    assert 'value="tester"' not in text(b.get("/users")).split("<table")[0]
+    assert b.post("/users", {"username": "newt", "full_name": "New T", "role": "tester"}).status_code == 400
+    con.execute("INSERT INTO project_testers VALUES(?,?)", (pid, uid["tara"]))       # left from an older version
+    assert browser("tara").post(f"/projects/{pid}/edit", {"version": "1", "remarks": "x"}).status_code == 403
+    assert browser("tara").get(f"/projects/{pid}").status_code == 200
+
+
+def test_search_looks_in_every_field(browser, app, con):
+    values = {f["key"]: f"needle{i}" for i, f in enumerate(app.config["MODEL"].base) if f["type"] not in ("date", "choice")}
+    values |= {"audit_progress": "Audit Started", "overall_status": "Ongoing", "ambak_status": "Added", "entry_date": "2026-08-12"}
+    boss = con.execute("SELECT * FROM users WHERE username='boss'").fetchone()
+    with db.tx(con):
+        app.config["MODEL"].add(con, boss, values, "")
+    v = browser("vik")
+    for word in [*values.values(), "12-08-2026", "12 Aug 2026", "NEEDLE4 needle5"]:
+        assert "<th scope=\"row\">" in text(v.get("/projects", query_string={"q": word})), word
+    assert "<th scope=\"row\">" not in text(v.get("/projects?q=needle999"))
 
 
 # ---------- FR11 archive ----------
@@ -508,6 +541,7 @@ def test_archive_is_admin_only_and_keeps_history(browser, add, con):
 
 
 # ---------- fields added in the app ----------
+@pytest.mark.work
 def test_admin_adds_optional_fields(browser, add, uid):
     boss = browser("boss")
     pid = add(testers=[uid["tara"]])
@@ -557,7 +591,7 @@ def test_added_fields_survive_a_restart(browser, folder):
 
 
 # ---------- errors ----------
-@pytest.mark.stages
+@pytest.mark.work
 def test_error_pages_are_friendly(browser, add):
     b = browser("boss")
     assert b.get("/projects/999").status_code == 404 and b.get("/nope").status_code == 404

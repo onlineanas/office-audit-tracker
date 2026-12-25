@@ -8,7 +8,7 @@ Each requirement from the specification, what is checked, and the automated test
 |---|---|---|---|
 | FR1 | Sign in, sign out, manage users | First admin password works once; add, disable and reset; bad input refused; the last admin cannot be removed | `test_first_start_makes_one_time_admin_password` `test_admin_adds_resets_and_disables_a_user` `test_user_form_refuses_bad_input` `test_last_admin_cannot_be_lost` |
 | FR2 | Add and edit projects | Saving; missing, wrong, too long and impossible values refused with typing kept; two people editing at once | `test_add_and_edit` `test_invalid_values_are_refused_and_typing_is_kept` `test_every_date_field_refuses_nonsense` `test_unusual_but_valid_text_is_kept` `test_two_people_editing_different_fields_both_win` `test_two_people_editing_the_same_field_are_told` |
-| FR3 | Keyword search | Only matches are listed, by name, code, tester, date and special characters | `test_search_finds_only_matches` `test_every_sort_and_odd_parameters_work` |
+| FR3 | Keyword search | Only matches are listed, in every field, by date and with special characters | `test_search_looks_in_every_field` `test_search_finds_only_matches` `test_every_sort_and_odd_parameters_work` |
 | FR4 | Who added and changed each project | User, time, old and new value | `test_history_names_who_added_and_changed` `test_saving_without_changes_leaves_no_history` |
 | FR5 | Mark changes from the last 48 hours | Mark is shown | `test_recent_changes_are_marked` |
 | FR6 | Calendar | Every kind of date on its own day; day-first reading | `test_calendar_puts_dates_on_the_right_day` `test_dates_are_day_first` |
@@ -25,13 +25,13 @@ Each requirement from the specification, what is checked, and the automated test
 | CERT | Entry boxes for versions, Others and the representative | Written as the sheet's own text; old text is kept exactly; mistakes explained; testers fill in report dates only | `test_boxes_write_the_sheets_own_text` `test_saving_the_boxes_unchanged_keeps_the_sheets_spelling` `test_text_that_does_not_fit_the_boxes_stays_editable` `test_mistakes_in_the_boxes_are_explained` `test_tester_fills_in_report_dates_only` |
 | CERT | Colours in the export | Closed, scheduled and changed are filled; everything else keeps the office format | `test_export_colours_closed_scheduled_and_changed` |
 | CERT | Re-verification | The next version line is started; lines left empty are not saved | `test_reverification_starts_the_next_version` |
-| Assigning | Testers and their own projects | Only assigned projects and allowed fields; namesakes | `test_tester_updates_only_own_projects_and_fields` `test_two_testers_with_the_same_name` |
+| Optional | Assigned testers, off by default | Nothing to assign or filter by, and no rights from old assignments; when switched on, only assigned projects and allowed fields; namesakes | `test_no_work_assignment` `test_tester_updates_only_own_projects_and_fields` `test_two_testers_with_the_same_name` |
 | Optional | Stages and planning dates, off by default | Hidden everywhere until switched on; no overdue or due-soon marks | `test_no_stages_or_deadline_tracking` |
 | Excel match | All 22 office columns on screen | Same order and full wording in the list, form and project page, also when empty | `test_list_form_and_project_page_follow_the_excel_sheet` `test_short_list_is_remembered` |
 
 ## Permissions
 
-`test_who_may_change_a_project` runs this table against the server, not the buttons.
+`test_who_may_change_a_project` runs this table against the server, not the buttons. The tester columns apply only when assigned testers are switched on; otherwise a tester can only view.
 
 | | Admin | Manager | Tester, own project | Tester, other project | Viewer |
 |---|---|---|---|---|---|

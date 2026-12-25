@@ -11,9 +11,9 @@
     <div class="field"><label for="label">Name</label><input id="label" name="label" value="{{ f.label }}" maxlength="60" placeholder="Example: Invoice number" required></div>
     <div class="field"><label for="type">Kind</label><select id="type" name="type">{% for k, t in types.items() %}<option value="{{ k }}"{% if f.type == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
     <div class="field" data-when="choice"><label for="options">Choices, one on each line</label><textarea id="options" name="options" rows="4">{{ '\n' ~ (f.options or '') }}</textarea></div>
-    <div class="field wide"><div class="checks">
+    <div class="field wide"{% if not model.assign %} data-when="date"{% endif %}><div class="checks">
       <label data-when="date"><input type="checkbox" name="calendar" value="1" checked>Show on the calendar</label>
-      <label><input type="checkbox" name="tester_edit" value="1"{% if f.tester_edit %} checked{% endif %}>Assigned testers can fill it in</label></div></div>
+      {% if model.assign %}<label><input type="checkbox" name="tester_edit" value="1"{% if f.tester_edit %} checked{% endif %}>Assigned testers can fill it in</label>{% endif %}</div></div>
     <div class="field wide"><button class="main">Add field</button></div>
   </fieldset>
 </form>
@@ -24,7 +24,7 @@
       <label>Name<input name="label" value="{{ r.label }}" maxlength="60" required></label>
       <p class="quiet">{{ types[r.type] }}{{ ', on the calendar' if r.calendar }}{{ ', hidden' if not r.active }}</p>
       {% if r.type == 'choice' %}<label>Choices<textarea name="options" rows="{{ r.options|length + 1 }}">{{ '\n' ~ r.options|join('\n') }}</textarea></label>{% endif %}
-      <label class="check"><input type="checkbox" name="tester_edit" value="1"{% if r.tester_edit %} checked{% endif %}>Assigned testers can fill it in</label>
+      {% if model.assign %}<label class="check"><input type="checkbox" name="tester_edit" value="1"{% if r.tester_edit %} checked{% endif %}>Assigned testers can fill it in</label>{% endif %}
       <button>Save</button>
       <button class="link" formnovalidate formaction="{{ url_for('main.field_action', fid=r.id, action='hide' if r.active else 'show') }}">{{ 'Hide' if r.active else 'Show again' }}</button>
     </form>

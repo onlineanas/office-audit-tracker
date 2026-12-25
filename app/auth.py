@@ -14,9 +14,16 @@ from .db import now, tx
 
 ROLES = {
     "admin": "Admin", "manager": "Manager", "tester": "Tester", "viewer": "Viewer"}
+
+
+def roles(model, keep=None):
+    """Roles an admin can give. Tester means something only when testers are assigned to projects."""
+    return {k: t for k, t in ROLES.items() if k != "tester" or model.assign or keep == "tester"}
+
+
 ROLE_HELP = {
     "admin": "Everything, including users and the activity log",
-    "manager": "Add, edit, assign, import and export projects",
+    "manager": "Add, edit, register, close, import and export projects",
     "tester": "View and export; update status, report dates and remarks on own projects",
     "viewer": "View and export only"}
 MAX_FAILS, MAX_IP_FAILS, LOCK_SECONDS = 5, 30, 300

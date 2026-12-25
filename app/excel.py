@@ -130,12 +130,12 @@ def export(template, model, projects, details=False, local=lambda s: s):
 def _details_sheet(wb, model, projects, used, local):
     """Second sheet for what the office sheet has no column for."""
     extra = [f for f in model.fields if f["key"] not in used]
-    rows = [[n, p["data"].get("project_code", ""), p["data"].get("project_name", ""), *([p["stage"]] if model.stages else []), ", ".join(p["testers"]),
+    rows = [[n, p["data"].get("project_code", ""), p["data"].get("project_name", ""), *([p["stage"]] if model.stages else []), *([", ".join(p["testers"])] if model.assign else []),
              *[(datetime.fromisoformat(v) if f["type"] == "date" else v) if (v := p["data"].get(f["key"])) else None for f in extra],
              local(p["updated_at"]), p["updated_name"]] for n, p in enumerate(projects, 1)]
-    head = ["Sl No", "Project code", "Project name", *(["Stage"] if model.stages else []), "Assigned testers", *[f["label"] for f in extra],
+    head = ["Sl No", "Project code", "Project name", *(["Stage"] if model.stages else []), *(["Assigned testers"] if model.assign else []), *[f["label"] for f in extra],
             "Last changed", "Changed by"]
-    table(wb.create_sheet("App details"), head, rows, [7, 24, 34, *([14] if model.stages else []), 30] + [20] * len(extra) + [20, 22])
+    table(wb.create_sheet("App details"), head, rows, [7, 24, 34, *([14] if model.stages else []), *([30] if model.assign else [])] + [20] * len(extra) + [20, 22])
 
 
 def table(ws, head, rows, widths):

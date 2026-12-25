@@ -56,7 +56,7 @@ def test_template_holds_no_office_data():
         assert b"lastModifiedBy" not in z.read("docProps/core.xml")
 
 
-@pytest.mark.stages
+@pytest.mark.work
 def test_import_then_export_gives_the_same_sheet(browser):
     m = browser("mona")
     r = upload(m, office_file(ROW, {**ROW, "ambak audit number": "AUD002", "overall status": "Completed"}))
@@ -159,7 +159,7 @@ def test_formulas_stay_text(browser, add):
         assert any(c.value == evil and c.quotePrefix for c in wb.worksheets[0][4])
 
 
-@pytest.mark.stages
+@pytest.mark.work
 def test_export_follows_the_filter_and_adds_details(browser, add, uid):
     add(project_name="ONE", stage="Testing", testers=[uid["tara"]], due_date="2026-05-06")
     add(project_name="TWO")
