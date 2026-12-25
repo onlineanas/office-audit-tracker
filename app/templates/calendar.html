@@ -10,7 +10,7 @@
   </div>
 </div>
 <div class="panel">
-<div class="views">{% if model.assign and g.user.role != 'viewer' %}<nav aria-label="Whose projects"><a href="{{ url_for('main.calendar', month=first.strftime('%Y-%m')) }}"{% if not mine %} aria-current="true"{% endif %}>All projects</a><a href="{{ url_for('main.calendar', month=first.strftime('%Y-%m'), mine=1) }}"{% if mine %} aria-current="true"{% endif %}>Assigned to me</a></nav>{% endif %}
+<div class="above">{% if model.assign and g.user.role != 'viewer' %}<nav aria-label="Whose projects"><a href="{{ url_for('main.calendar', month=first.strftime('%Y-%m')) }}"{% if not mine %} aria-current="true"{% endif %}>All projects</a><a href="{{ url_for('main.calendar', month=first.strftime('%Y-%m'), mine=1) }}"{% if mine %} aria-current="true"{% endif %}>Assigned to me</a></nav>{% endif %}
   <p class="key"><span class="ev register">Register with CERT</span><span class="ev auditing_period">Audit period</span><span class="ev report_status">Report</span></p></div>
 <table class="cal">
   <thead><tr>{% for d in ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun') %}<th scope="col">{{ d }}</th>{% endfor %}</tr></thead>

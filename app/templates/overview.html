@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}Overview{% endblock %}
+{% block width %}full{% endblock %}
+{% block body %}
+<div class="head"><h1>Overview</h1></div>
+{% if steps %}
+<section class="start"><h2>Get started</h2><ol>{% for text, url, done in steps %}<li{% if done %} class="done"{% endif %}>{% if done %}{{ text }} <span>done</span>{% else %}<a href="{{ url }}">{{ text }}</a>{% endif %}</li>{% endfor %}</ol></section>
+{% endif %}
+<ul class="tiles" aria-label="Projects by their state at CERT">
+  {% for key, text, note in (('to_register', 'To register with CERT', 'No AMBAK number yet'), ('to_update', 'Pending update to CERT', 'Changed since the last update'), ('at_cert', 'Ongoing', 'Registered and still open'), ('closed', 'Closed', 'Finished at CERT')) %}
+  <li class="{{ key }}"><a href="{{ url_for('main.projects', view=key) }}"><b>{{ counts[key] }}</b><span>{{ text }}<small>{{ note }}</small></span></a></li>
+  {% endfor %}
+</ul>
+<div class="split">
+  <div>
+  {% for view, title, button, empty in lists %}
+  <section class="queue {{ view }}"><h2>{{ title }} <span class="count">{{ counts[view] }}</span></h2>
+    {% if rows[view] %}
+    <div class="scroll"><table class="list">
+      <thead><tr><th scope="col">Project</th><th scope="col">Client</th><th scope="col">{{ {'to_update': 'Changed', 'ready': 'AMBAK number'}.get(view, 'Audit start') }}</th><th scope="col"><span class="skip">Open</span></th></tr></thead>
+      <tbody>{% for p in rows[view] %}<tr>
+        <th scope="row"><a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a><small>{{ p.data.project_code }}</small></th>
+        <td>{{ p.data.client_name }}</td>
+        <td>{% if view == 'to_update' %}{% for k in p.to_upload %}{{ model.label(k) }}{{ ', ' if not loop.last }}{% endfor %}{% elif view == 'ready' %}{{ p.data.ambak_audit_number }}{% else %}{{ p.start_date|day or 'No date' }}{% endif %}</td>
+        <td class="do"><a class="button" href="{{ url_for('main.project', pid=p.id) }}">{{ button }}</a></td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if counts[view] > rows[view]|length %}<p><a href="{{ url_for('main.projects', view=view) }}">Show all {{ counts[view] }}</a></p>{% endif %}
+    {% else %}<p class="quiet">{{ empty }}</p>{% endif %}
+  </section>
+  {% endfor %}
+  </div>
+  <aside>
+    {% if is_manager() and not may_register() %}
+    <section class="jobs"><h2>What do you want to do?</h2>
+      <a class="button main" href="{{ url_for('main.new_project') }}">{{ m.icon('plus') }}Add a project</a>
+      <a class="button" href="{{ url_for('main.projects', view='at_cert') }}">Start a re-verification</a>
+      <p class="quiet">For a re-verification, open the project from the list and choose Re-verification.</p></section>
+    {% endif %}
+    <section><h2>Latest changes</h2>
+      {% if latest %}<ol class="history">{% for c in latest %}
+        <li><p><a href="{{ url_for('main.project', pid=c.project_id) }}">{{ c.name|breakable }}</a></p>
+          <p>{{ c.user_name }} {{ m.did(c.action) }}{% if c.fields %} {% for k in c.fields.split(',')[:3] %}{{ model.label(k) }}{{ ', ' if not loop.last }}{% endfor %}{% if c.fields.split(',')|length > 3 %} and more{% endif %}{% endif %}</p><time datetime="{{ c.at }}">{{ c.at|local }}</time></li>{% endfor %}</ol>
+      {% else %}<p class="quiet">Nothing yet.</p>{% endif %}</section>
+  </aside>
+</div>
+{% endblock %}

@@ -10,7 +10,7 @@ from app import auth
 
 ADMIN = ["/activity", "/activity/export", "/users", "/fields", "/system"]
 STAFF = ["/import", "/projects/new"]
-ALL = ["/projects", "/calendar", "/export", "/projects/1", "/password"]
+ALL = ["/overview", "/projects", "/calendar", "/export", "/projects/1", "/password"]
 POSTS = {"/projects/new": "manager", "/import": "manager", "/import/abc": "manager", "/projects/1/archive": "admin", "/projects/1/restore": "admin",
          "/users": "admin", "/users/1/save": "admin", "/users/1/reset": "admin", "/fields": "admin", "/fields/1/save": "admin",
          "/fields/1/hide": "admin", "/system/backup": "admin", "/system/download": "admin", "/system/settings": "admin"}

@@ -1,11 +1,13 @@
 {% macro register(p) %}{% if model.state(p) != 'closed' %}<small>{% if p.start_date %}{{ 'Register on ' ~ p.start_date|day if p.start_date > today().isoformat() else 'Register now' }}{% else %}No start date{% endif %}</small>{% endif %}{% endmacro %}
 
+{% macro did(action) %}{{ {'added': 'added this project', 'imported': 'imported this project from Excel', 'archived': 'archived this project', 'restored': 'restored this project', 'uploaded': 'marked it as updated at CERT'}.get(action, 'changed') }}{% endmacro %}
+
 {% macro token() %}<input type="hidden" name="_token" value="{{ form_token() }}">{% endmacro %}
 
 {% macro stage(s) %}<span class="stage s{{ model.stages.index(s) if s in model.stages else 0 }}">{{ s }}</span>{% endmacro %}
 
 {# a heading as the Excel sheet has it: the name, then the sheet's own note #}
-{% macro heading(f) %}{{ f.label }}{% if model.heading_notes.get(f.key) %} <small>{{ model.heading_notes[f.key] }}</small>{% endif %}{% endmacro %}
+{% macro heading(f) %}{{ f.label }}{% if model.heading_notes.get(f.key) %} <small>{{ model.heading_notes[f.key]|breakable }}</small>{% endif %}{% endmacro %}
 
 {% macro value(f, v) %}{% if f.type == 'choice' and v %}{{ status(v) }}{% else %}{{ model.show(f.key, v) }}{% endif %}{% endmacro %}
 
@@ -21,6 +23,7 @@
   'plus': 'M12 5v14M5 12h14',
   'export': 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4 20h16',
   'edit': 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  'down': 'M6 9l6 6 6-6',
   'left': 'M15 5l-7 7 7 7', 'right': 'M9 5l7 7-7 7'}[name] }}"/></svg>{% endmacro %}
 
 {% macro status(value) %}<span class="pill {{ 'good' if value in ('Completed', 'Finalized', 'Issued') else 'going' if value in ('Ongoing', 'Audit Started', 'Added') else '' }}">{{ value }}</span>{% endmacro %}
@@ -64,25 +67,25 @@
 {% endmacro %}
 
 {# the three version-wise columns as one row per version #}
-{% macro version_row(r, allowed) %}
-<tr>
+{% macro version_row(r, allowed, next=false) %}
+<tr{% if next %} class="next"{% endif %}>
   <td>{% if 'auditor_names' in allowed %}<input class="no" name="v_no" value="{{ r.no }}" inputmode="numeric" aria-label="Version number" maxlength="3">{% else %}{{ r.no }}<input type="hidden" name="v_no" value="{{ r.no }}">{% endif %}</td>
-  <td>{% if 'auditor_names' in allowed %}<input name="v_auditors" value="{{ r.auditors }}" placeholder="Name, name" aria-label="Auditors" maxlength="300" autocomplete="off">{% else %}{{ r.auditors }}{% endif %}</td>
+  <td>{% if 'auditor_names' in allowed %}<input name="v_auditors" value="{{ r.auditors }}" placeholder="Name, name" aria-label="Auditors"{% if next %} autofocus{% endif %} maxlength="300" autocomplete="off">{% else %}{{ r.auditors }}{% endif %}</td>
   {% for b, text in (('start', 'Start date'), ('end', 'Completion date')) %}
   <td>{% if 'auditing_period' in allowed %}<input type="date" name="v_{{ b }}" value="{{ r[b] }}" aria-label="{{ text }}" min="1990-01-01" max="2100-12-31">{% else %}{{ r[b]|day }}{% endif %}</td>
   {% endfor %}
-  <td><input type="date" name="v_report" value="{{ r.report }}" aria-label="Report date" min="1990-01-01" max="2100-12-31"></td>
+  {% if 'report_status' in allowed %}<td><input type="date" name="v_report" value="{{ r.report }}" aria-label="Report date" min="1990-01-01" max="2100-12-31"></td>{% endif %}
 </tr>
 {% endmacro %}
-{% macro versions(fields, rows, allowed, errors, theirs, closed) %}
+{% macro versions(fields, rows, allowed, errors, theirs, closed, again=false) %}
 <div class="field wide versions" id="versions">
   <div class="scroll"><table class="entry">
     <thead><tr><th scope="col">Version</th>
       {% for f in fields %}<th scope="col" id="{{ f.key }}"{% if f.key == 'auditing_period' %} colspan="2"{% endif %}><span class="label">{{ heading(f) }}</span></th>{% endfor %}</tr>
-      <tr class="parts"><td></td><td></td><td>Start (expected start, if planned)</td><td>Completion</td><td></td></tr></thead>
-    <tbody>{% for r in rows %}{{ version_row(r, allowed) }}{% endfor %}</tbody>
+      <tr class="parts"><td></td><td></td><td>Start (expected start, if planned)</td><td>Completion</td>{% if 'report_status' in allowed %}<td></td>{% endif %}</tr></thead>
+    <tbody>{% for r in rows %}{{ version_row(r, allowed, again and loop.last) }}{% endfor %}</tbody>
   </table></div>
-  {% if closed %}<small>This project is closed. To add a version, choose Reopen for re-verification on its page.</small>{% elif 'auditor_names' in allowed %}<button type="button" class="link" id="add-version" hidden>Add next version</button>{% endif %}
+  {% if closed %}<small>This project is closed. To add a version, choose Reopen for re-verification on its page.</small>{% elif p and 'auditor_names' in allowed %}<button type="button" class="link" id="add-version" hidden>Add next version</button>{% endif %}
   {% for f in fields %}
   {% if errors.get(f.key) %}<p class="err">{{ errors[f.key] }}</p>{% endif %}
   {% if f.key in theirs %}<p class="their">Theirs, {{ f.label }}: <span>{{ theirs[f.key] or '(empty)' }}</span></p>{% endif %}

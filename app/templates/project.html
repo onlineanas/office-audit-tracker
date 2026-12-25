@@ -1,15 +1,21 @@
 {% extends 'base.html' %}
 {% block title %}{{ p.data.project_name }}{% endblock %}
+{% block width %}wide{% endblock %}
 {% block body %}
-<p class="crumb"><a href="{{ url_for('main.projects') }}">Projects</a></p>
+<p class="crumb"><a href="{{ url_for('main.projects') }}">All projects</a></p>
+{% set number = p.data.ambak_audit_number %}
+{% set closed = model.state(p) == 'closed' %}
+{% set finished = p.data.overall_status == 'Completed' %}
+{% set reopen = url_for('main.edit_project', pid=p.id, reverify=1) %}
 <div class="head">
-  <div><h1>{{ p.data.project_name|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% endif %}{% for x in (p.data.project_code, p.data.client_name) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
+  <div><h1>{{ p.data.project_name|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{% set look = model.colour(p, today()) %}<span class="state {{ look }}">{{ {'new': 'New, no AMBAK number yet', 'pending': 'Pending update to CERT', 'scheduled': 'Scheduled', 'closed': 'Closed'}.get(look, 'Ongoing') }}</span>{% endif %}{% for x in (p.data.project_code, p.data.client_name, 'AMBAK ' ~ number if number) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
   <div class="actions">
+    {% if allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id) }}">{{ m.icon('edit') }}{{ 'Edit' if is_manager() else 'Update status' }}</a>{% endif %}
+    {% if is_manager() and allowed and number and not closed %}<a class="button" href="{{ reopen }}">Re-verification</a>{% endif %}
     {% if is_admin() %}<form method="post" action="{{ url_for('main.archive', pid=p.id, action='restore' if p.archived else 'archive') }}">{{ m.token() }}<button>{{ 'Restore' if p.archived else 'Archive' }}</button></form>{% endif %}
-    {% if is_manager() and allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id, reverify=1) }}#versions">{{ m.icon('plus') }}{{ 'Reopen for re-verification' if model.state(p) == 'closed' else 'Re-verification' }}</a>{% endif %}
-    {% if allowed %}<a class="button main" href="{{ url_for('main.edit_project', pid=p.id) }}">{{ m.icon('edit') }}{{ 'Edit' if is_manager() else 'Update status' }}</a>{% endif %}
   </div>
 </div>
+{% if following %}<p class="flash">Next to {{ following[0] }}: <a href="{{ url_for('main.project', pid=following[1].id) }}">{{ following[1].data.project_name }}</a></p>{% endif %}
 {% if p.archived %}<p class="flash note">This project is archived. Only admins can see it.</p>{% endif %}
 {% for n in notes %}<p class="flash note">Please check: {{ n }}</p>{% endfor %}
 {% if model.stages %}
@@ -23,9 +29,6 @@
 </ol>
 </form>
 {% elif not p.archived %}
-{% set number = p.data.ambak_audit_number %}
-{% set closed = model.state(p) == 'closed' %}
-{% set finished = p.data.overall_status == 'Completed' %}
 {% set closer = is_manager() and (finished or may_register()) %}
 {% macro finish() %}{% if is_manager() and not finished %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}"><button name="do" value="finish">All fixed, ready to close</button></form>{% endif %}{% endmacro %}
 <section class="cert {{ 'to_update' if p.to_upload else 'closed' if closed else 'to_register' if not number else 'at_cert' }}">
@@ -37,6 +40,7 @@
   {% if may_register() %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}"><button class="main">Mark as updated at CERT</button></form>{% elif not closed %}{{ finish() }}{% endif %}
   {% elif closed %}
   <div><h2>Closed</h2><p>{{ 'Certificate ' ~ p.data.certificate_number if p.data.certificate_number else 'The certificate number is not filled in yet.' }}</p></div>
+  {% if is_manager() %}<a class="button main" href="{{ reopen }}">Reopen for re-verification</a>{% endif %}
   {% elif not number %}
   <div><h2>To register with CERT</h2>
     <p>{% if not p.start_date %}No expected start date is given.{% elif p.start_date > today().isoformat() %}Register it on the expected start date, {{ p.start_date|day }}.{% elif p.start_date == today().isoformat() %}The audit starts today, so register it today.{% else %}The start date was {{ p.start_date|day }}, so register it now.{% endif %} Then enter the number CERT issues.</p>
@@ -45,17 +49,23 @@
     <input name="number" aria-label="AMBAK Audit Number" placeholder="AMBAK Audit Number" maxlength="300" autocomplete="off" required><button class="main">Save number</button></form>{% endif %}
   {% else %}
   <div><h2>{{ 'Ready to close' if finished else 'Version ' ~ follow_up ~ ' ongoing at CERT' if follow_up else 'Ongoing at CERT' }}</h2><p>{% if closer %}{{ 'The audit is completed. Check the final scope, then close' if finished else 'CERT is up to date. When all findings are fixed, close' }} it here and in the AMBAK portal.{% elif finished %}It now has to be closed in the AMBAK portal.{% else %}CERT is up to date. When all findings are fixed, mark it as ready to close.{% endif %}</p></div>
-  {% if closer %}<form method="post" class="closing" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}">
-    {% if model.by_key.audit_scope %}<label>Final scope<textarea name="audit_scope" rows="2" maxlength="5000">{{ p.data.audit_scope }}</textarea></label>{% endif %}
-    <label>Certificate Reference Number<input name="certificate_number" value="{{ p.data.certificate_number }}" maxlength="300" autocomplete="off"></label><button name="do" value="close"{% if finished %} class="main"{% endif %}>Close project</button></form>{% else %}{{ finish() }}{% endif %}
+  {% if closer %}<details class="closebox"{% if finished %} open{% endif %}><summary class="button{% if finished %} main{% endif %}">Close project</summary><form method="post" class="closing" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}">
+    {% if model.by_key.audit_scope %}<label>Final scope, correct it if it changed<textarea name="audit_scope" rows="2" maxlength="5000">{{ p.data.audit_scope }}</textarea></label>{% endif %}
+    <label>Certificate Reference Number<input name="certificate_number" value="{{ p.data.certificate_number }}" maxlength="300" autocomplete="off"></label><button name="do" value="close" class="main">Confirm and close</button></form></details>{% else %}{{ finish() }}{% endif %}
   {% endif %}
 </section>
 {% endif %}
 <div class="split">
   <div>
+    {% macro detail(f) %}<div class="{{ f.type }}{{ ' changed' if f.key in p.to_upload else ' fresh' if f.key in fresh }}"><dt>{{ m.heading(f) }}</dt><dd>{% if p.data.get(f.key) %}<span>{% if f.key == 'project_name' %}{{ p.data[f.key]|breakable }}{% else %}{{ m.value(f, p.data[f.key]) }}{% endif %}</span>{% if may_register() and not closed and f.cert and (not number or f.key in p.to_upload) %}<button type="button" class="link copy" hidden aria-label="Copy {{ f.label }}">Copy</button>{% endif %}{% else %}<span class="none">–</span>{% endif %}</dd></div>{% endmacro %}
     {% for group, fields in model.groups().items() %}
     <section><h2>{{ group }}</h2>
-      <dl>{% if loop.first %}<div><dt>Sl No</dt><dd>{{ p.id }}</dd></div>{% endif %}{% for f in fields %}<div class="{{ f.type }}{{ ' changed' if f.key in p.to_upload else ' fresh' if f.key in fresh }}"><dt>{{ m.heading(f) }}</dt><dd>{% if p.data.get(f.key) %}{{ m.value(f, p.data[f.key]) }}{% else %}<span class="none">–</span>{% endif %}</dd></div>{% endfor %}</dl>
+      {% set has = rows and fields|selectattr('key', 'in', entry.VERSIONS)|list %}
+      <dl>{% if loop.first %}<div><dt>Sl No</dt><dd>{{ p.id }}</dd></div>{% endif %}{% for f in fields if not (has and f.key in entry.VERSIONS) %}{{ detail(f) }}{% endfor %}</dl>
+      {% if has %}<div class="scroll"><table class="entry shown"><thead>
+        <tr><th scope="col" rowspan="2">Version</th><th scope="col" rowspan="2">{{ m.heading(has[0]) }}</th><th scope="colgroup" colspan="2">{{ m.heading(has[1]) }}</th><th scope="col" rowspan="2">{{ m.heading(has[2]) }}</th></tr>
+        <tr class="parts"><td>Start</td><td>Completion</td></tr></thead>
+        <tbody>{% for r in rows %}<tr><td>{{ r.no }}</td><td{% if 'auditor_names' in p.to_upload %} class="changed"{% endif %}><div class="pair"><span>{{ r.auditors or '–' }}</span>{% if r.auditors and may_register() and not closed and (not number or 'auditor_names' in p.to_upload) %}<button type="button" class="link copy" hidden aria-label="Copy the auditors of version {{ r.no }}">Copy</button>{% endif %}</div></td><td{% if 'auditing_period' in p.to_upload %} class="changed"{% endif %}>{{ r.start|day or '–' }}</td><td{% if 'auditing_period' in p.to_upload %} class="changed"{% endif %}>{{ r.end|day or '–' }}</td><td{% if 'report_status' in p.to_upload %} class="changed"{% endif %}>{{ r.report|day or '–' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
     </section>
     {% endfor %}
   </div>
@@ -66,7 +76,7 @@
       <ol class="history">
       {% for h in history %}
         <li{% if h.unread %} class="unread"{% endif %}>
-          <p><b>{{ h.user_name }}</b> {{ {'added': 'added this project', 'imported': 'imported this project from Excel', 'archived': 'archived this project', 'restored': 'restored this project', 'uploaded': 'marked it as updated at CERT'}.get(h.action, 'changed') }}
+          <p><b>{{ h.user_name }}</b> {{ m.did(h.action) }}
             {% if h.unread %}<span class="tag">New</span>{% endif %}<time datetime="{{ h.at }}">{{ h.at|local }}</time></p>
           {% if h['items'] %}<ul>{% for c in h['items'] %}<li>{{ model.label(c.field) }}: {% if c.old %}<del>{{ model.show(c.field, c.old) }}</del> {% endif %}<ins>{{ model.show(c.field, c.new) or 'cleared' }}</ins></li>{% endfor %}</ul>{% endif %}
           {% if h.first %}<details><summary>First values</summary><ul>{% for k, v in h.first %}<li>{{ model.label(k) }}: {{ model.show(k, v) }}</li>{% endfor %}</ul></details>{% endif %}

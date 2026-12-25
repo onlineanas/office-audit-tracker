@@ -55,8 +55,8 @@ def every_key():
 
 
 def manager_keys():
-    """What someone who adds projects may fill in. The AMBAK number belongs to whoever registers with CERT."""
-    return every_key() - (set() if may_register() else {NUMBER})
+    """What someone who adds projects may fill in. The AMBAK number and status belong to whoever registers with CERT."""
+    return every_key() - (set() if may_register() else {NUMBER, AMBAK})
 
 
 def editable(p):
@@ -149,7 +149,30 @@ def password():
 # ---------- project list ----------
 @bp.get("/")
 def home():
-    return redirect(url_for("main.projects"))
+    return redirect(url_for("main.projects" if M().stages else "main.overview"))
+
+
+@bp.get("/overview")
+def overview():
+    """What is waiting, for the person who is looking."""
+    if M().stages:
+        return redirect(url_for("main.projects"))
+    today = date.today()
+    if may_register():
+        lists = [("register_now", "Register with CERT now", "Register", "Nothing to register now."),
+                 ("to_update", "Pending update to CERT", "Review changes", "CERT has every change."),
+                 ("ready", "Ready to close", "Close", "Nothing is waiting to be closed.")]
+    else:
+        lists = [("to_register", "Waiting to be registered with CERT", "Open", "Every project is registered."),
+                 ("to_update", "Changes waiting to be updated at CERT", "Open", "CERT has every change."),
+                 ("scheduled", "Planned audits", "Open", "No audit is planned.")]
+    counts = M().upload_counts(g.db, today)
+    rows = {v: M().search(g.db, g.user, {"view": v, "sort": "start", "dir": "asc"}, today, 6) for v, *_ in lists}
+    latest = g.db.execute(
+        "SELECT c.project_id, c.user_name, c.action, MAX(c.at) at, GROUP_CONCAT(c.field) fields, json_extract(p.data,'$.project_name') name "
+        "FROM (SELECT * FROM changes ORDER BY id DESC LIMIT 300) c JOIN projects p ON p.id=c.project_id WHERE p.archived=0 "
+        "GROUP BY c.project_id, c.version ORDER BY MAX(c.id) DESC LIMIT 7").fetchall()
+    return render_template("overview.html", lists=lists, rows=rows, counts=counts, latest=latest, steps=first_steps())
 
 
 @bp.get("/projects")
@@ -168,12 +191,17 @@ def projects():
     pages = max(1, -(-total // PAGE))
     page = min(page, pages)
     rows = M().search(g.db, g.user, args, today, PAGE, (page - 1) * PAGE)
-    views = [("", "All"), ("register_now", "Register now"), ("scheduled", "Scheduled"), ("ready", "Ready to close"), ("new", "New to you")]
+    uploads = {} if M().stages else M().upload_counts(g.db, today)
+    views = [("", "All")]
+    if not M().stages:
+        views += [("to_register", "To register"), ("to_update", "Pending update"), ("at_cert", "Ongoing"), ("scheduled", "Scheduled"),
+                  ("ready", "Ready to close"), ("closed", "Closed")]
     if M().assign and g.user["role"] != "viewer":
         views.insert(1, ("mine", "Assigned to me"))
+    views.append(("new", "Unread"))
     if is_admin():
         views.append(("archived", "Archived"))
-    counts = {v: M().count(g.db, g.user, {"view": v}, today) for v, _ in views if v in ("mine", "register_now", "scheduled", "ready", "new")}
+    counts = {**uploads, **{v: M().count(g.db, g.user, {"view": v}, today) for v, _ in views if v in ("mine", "new")}}
     if args.get("q"):
         log_event("Searched", f"“{args['q'][:100]}”, {total} found")
     recent = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -184,10 +212,9 @@ def projects():
     short = short_view(args)
     page_html = render_template("projects.html", rows=rows, total=total, page=page, pages=pages, args=args, link=link,
                            views=views, counts=counts, stages=M().stage_counts(g.db, g.user, args, today) if M().stages else [],
-                           uploads=M().upload_counts(g.db, today), people=people(False),
+                           people=people(False),
                            recent=recent, wide=not short, per_page=PAGE,
-                           any_projects=total or g.db.execute("SELECT 1 FROM projects WHERE archived=0").fetchone(),
-                           steps=first_steps())
+                           any_projects=total or g.db.execute("SELECT 1 FROM projects WHERE archived=0").fetchone())
     resp = make_response(page_html)
     if args.get("cols") in ("short", "excel"):      # remember the choice on this computer
         auth.set_cookie(resp, "list_view", args["cols"], max_age=400 * 86400)
@@ -234,7 +261,9 @@ def suggestions():
 
 
 def form_page(p, values, errors, status=200, **extra):
-    allowed = editable(p) if p else every_key() - FROM_CERT
+    allowed = editable(p) if p else every_key() - FROM_CERT - {"overall_status", "report_status"}
+    if extra.get("again"):
+        allowed &= {*M().version_keys, "audit_progress", "audit_scope"}
     rows = extra.pop("rows", None) or entry.versions(values)
     if rows == []:
         rows = [{"no": 1}]
@@ -270,7 +299,7 @@ def new_project():
     raw, wrong = entry.read(M(), request.form, {})
     if set(raw) & FROM_CERT:
         abort(400, "The AMBAK number, its status and the certificate are filled in after the project is registered.")
-    raw[AMBAK] = "Not Included"
+    raw = {"overall_status": "Ongoing", **raw, AMBAK: "Not Included"}
     values, errors = M().clean(raw)
     errors |= wrong
     check_process(values, {}, errors)
@@ -326,8 +355,8 @@ def project(pid):
             h["first"] = [(k, first[k]) for k in ["stage", "testers", *[f["key"] for f in M().fields]] if first.get(k)]
     mark_seen(g.db, g.user["id"], pid)
     log_event("Viewed project", f"#{pid} {p['data'].get('project_name', '')}")
-    return render_template("project.html", p=p, history=history, fresh=fresh, allowed=editable(p), notes=M().notes(p["data"]),
-                           missing=M().missing(p["data"]), follow_up=follow_up(p["data"]),
+    return render_template("project.html", p=p, entry=entry, following=next_in_line(pid) if request.args.get("done") else None, history=history, fresh=fresh, allowed=editable(p), notes=M().notes(p["data"]),
+                           missing=M().missing(p["data"]), follow_up=follow_up(p["data"]), rows=entry.versions(p["data"]),
                            before=M().changed_since(g.db, pid, p["cert_version"], p["data"]))
 
 
@@ -446,7 +475,17 @@ def cert(pid):
         flash("Marked as updated at CERT.")
         if get_project(pid)["to_upload"]:
             flash("Something was changed after you opened the page. It is still marked, please check it.", "note")
-    return redirect(url_for("main.project", pid=pid))
+    return redirect(url_for("main.project", pid=pid, done=1))
+
+
+def next_in_line(pid):
+    """The next project that waits for the same person, after one is dealt with."""
+    if may_register():
+        for view, text in (("register_now", "register"), ("to_update", "update at CERT"), ("ready", "close")):
+            for r in M().search(g.db, g.user, {"view": view, "sort": "start", "dir": "asc"}, date.today(), 2):
+                if r["id"] != pid:
+                    return text, r
+    return None
 
 
 def finish(p, version):
@@ -485,7 +524,7 @@ def close(p, version):
         flash("Project closed.")
         if not number and not p["data"].get("certificate_number"):
             flash("There is no certificate number yet. Add it with Edit when it is issued.", "note")
-    return redirect(url_for("main.project", pid=p["id"]))
+    return redirect(url_for("main.project", pid=p["id"], done=1))
 
 
 @bp.post("/projects/<int(max=2147483647):pid>/<any(archive,restore):action>")

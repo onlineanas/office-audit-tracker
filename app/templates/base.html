@@ -12,26 +12,27 @@
 <body class="{{ 'app' if g.user and not g.user.must_change else 'outside' }}">
 <a class="skip" href="#main">Skip to content</a>
 {% if g.user and not g.user.must_change %}
-<header class="side">
-  <a class="brand" href="{{ url_for('main.projects') }}"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="28" height="28">Audit Tracker</a>
+<header class="bar">
+  <a class="brand" href="{{ url_for('main.home') }}"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="26" height="26"><span>Audit Tracker</span></a>
+  {% set here = request.endpoint or '' %}
+  {% macro nav(end, text, match) %}<a href="{{ url_for('main.' ~ end) }}"{% if here in match %} aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
   <nav aria-label="Main">
-    {% set here = request.endpoint or '' %}
-    {% macro nav(end, text, icon, match) %}<a href="{{ url_for('main.' ~ end) }}"{% if here in match %} aria-current="page"{% endif %}>{{ m.icon(icon) }}{{ text }}</a>{% endmacro %}
-    {{ nav('projects', 'Projects', 'projects', ['main.projects', 'main.project', 'main.edit_project', 'main.new_project']) }}
-    {{ nav('calendar', 'Calendar', 'calendar', ['main.calendar']) }}
-    {% if is_manager() %}{{ nav('import_start', 'Import', 'import', ['main.import_start', 'main.import_check']) }}{% endif %}
+    {% if not model.stages %}{{ nav('overview', 'Overview', ['main.overview']) }}{% endif %}
+    {{ nav('projects', 'All projects', ['main.projects', 'main.project', 'main.edit_project']) }}
+    {{ nav('calendar', 'Calendar', ['main.calendar']) }}
     {% if is_admin() %}
-    <span class="part">Admin</span>
-    {{ nav('activity', 'Activity', 'activity', ['main.activity']) }}
-    {{ nav('users', 'Users', 'users', ['main.users', 'main.user_action']) }}
-    {{ nav('fields', 'Fields', 'fields', ['main.fields', 'main.field_action']) }}
-    {{ nav('system', 'System', 'system', ['main.system']) }}
+    {% set admin = ['main.users', 'main.user_action', 'main.fields', 'main.field_action', 'main.activity', 'main.system'] %}
+    <details class="menu"><summary{% if here in admin %} aria-current="page"{% endif %}>Admin {{ m.icon('down') }}</summary><div>
+      {{ nav('users', 'Users and roles', admin[:2]) }}{{ nav('fields', 'Fields', admin[2:4]) }}{{ nav('activity', 'Activity log', ['main.activity']) }}{{ nav('system', 'Backups and system', ['main.system']) }}</div></details>
     {% endif %}
   </nav>
+  {% if here != 'main.projects' %}<form class="search" role="search" action="{{ url_for('main.projects') }}"><span class="find">{{ m.icon('search') }}<input type="search" name="q" placeholder="Search any project" aria-label="Search any project" maxlength="200"></span></form>{% endif %}
+  {% if is_manager() and here != 'main.new_project' %}<a class="button main add" href="{{ url_for('main.new_project') }}">{{ m.icon('plus') }}Add project</a>{% endif %}
   <details class="menu me">
     <summary><span class="face" aria-hidden="true">{% for w in g.user.full_name.split()[:2] %}{{ w[0]|upper }}{% endfor %}</span><span>{{ g.user.full_name }}<small>{{ ROLES[g.user.role] }}</small></span></summary>
     <div>
       <p>Signed in as {{ g.user.username }}</p>
+      {% if is_manager() %}<a href="{{ url_for('main.import_start') }}">Import from Excel</a>{% endif %}
       <a href="{{ url_for('main.password') }}">Change password</a>
       <form method="post" action="{{ url_for('main.logout') }}">{{ m.token() }}<button>Sign out</button></form>
     </div>

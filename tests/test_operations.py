@@ -65,7 +65,7 @@ def test_password_reset_from_the_command_line(folder, app, browser):
 
 def test_backup_settings_from_the_screen(browser, folder, app):
     boss, usb = browser("boss"), folder.parent / (folder.name + "-usb")
-    assert "Keep a backup away" in text(boss.get("/projects"))
+    assert "Keep a backup away" in text(boss.get("/overview"))
     for bad in ({"backup_time": "25:00"}, {"backup_time": "09:00", "backup_second_folder": "relative/path"},
                 {"backup_time": "09:00", "backup_second_folder": str(folder / "inside")}):
         assert boss.post("/system/settings", bad).status_code == 400
@@ -180,7 +180,7 @@ def test_ten_thousand_projects_stay_quick(app, browser, con, uid):
                                   "due_date": f"2026-{i % 12 + 1:02d}-{i % 28 + 1:02d}", "auditing_period": "Version 1 - 01-02-2026 to 09-02-2026"},
                       "", [uid["tara"]] if i % 3 == 0 else [])
     v, took = browser("vik"), {}
-    for url, limit in (("/projects", 3), ("/projects?q=app9876", 3), ("/projects?view=new&sort=client_name", 3), ("/calendar?month=2026-03", 4), ("/export", 60)):
+    for url, limit in (("/overview", 3), ("/projects", 3), ("/projects?q=app9876", 3), ("/projects?view=new&sort=client_name", 3), ("/calendar?month=2026-03", 4), ("/export", 60)):
         t = time.time()
         assert v.get(url).status_code == 200
         took[url] = round(time.time() - t, 2)

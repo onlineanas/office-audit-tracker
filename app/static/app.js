@@ -43,9 +43,9 @@ document.addEventListener("click", e => {
 });
 
 // One more row for the next audit version.
-const more = $("#add-version");
-if (more) {
-  const body = $("#versions tbody");
+const body = $("#versions .entry tbody");
+if (body && $("form[data-guard]")) {
+  const more = $("#add-version");
   const plan = $("#audit_progress");
   const limit = () => {       // a planned start cannot be in the past; the server checks it too
     const now = new Date(), today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -55,8 +55,8 @@ if (more) {
       b.min = planned ? today : "1990-01-01";
     });
   };
-  more.hidden = false;
-  more.addEventListener("click", () => {
+  if (more) more.hidden = false;
+  if (more) more.addEventListener("click", () => {
     const row = body.lastElementChild.cloneNode(true);
     const next = Math.max(0, ...$$("[name=v_no]", body).map(n => +n.value || 0)) + 1;
     $$("input", row).forEach(n => { n.value = n.defaultValue = n.name === "v_no" ? next : ""; });
@@ -95,6 +95,16 @@ $$("input[data-none]").forEach(b => {
   const set = () => { box.disabled = b.checked; };
   b.addEventListener("change", set);
   set();
+});
+
+// Copy a value into the AMBAK portal. Without a secure address the browser offers no clipboard, so the button stays hidden.
+if (navigator.clipboard) $$("button.copy").forEach(b => {
+  b.hidden = false;
+  b.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(b.previousElementSibling.textContent.trim());
+    b.textContent = "Copied";
+    setTimeout(() => { b.textContent = "Copy"; }, 1500);
+  });
 });
 
 // Do not lose typing by leaving the page.

@@ -5,55 +5,48 @@
 {% set on = args.sort == key %}
 <th scope="col" class="c-{{ key }}"{% if on %} aria-sort="{{ 'ascending' if args.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ link(sort=key, dir='desc' if on and args.dir == 'asc' else 'asc') }}">{{ text }}{% if note %} <small>{{ note }}</small>{% endif %}{% if on %}<span aria-hidden="true"> {{ '↑' if args.dir == 'asc' else '↓' }}</span>{% endif %}</a></th>
 {% endmacro %}
-{% macro name(p) %}<a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a>{% if p.unread %} <span class="tag">New</span>{% endif %}{% endmacro %}
+{% macro name(p) %}<a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a>{% if p.unread %} <span class="skip">Unread</span>{% endif %}{% endmacro %}
 {% macro changed(p) %}<td class="when{{ ' recent' if p.updated_at >= recent }}" title="{{ p.updated_at|local }}">{{ p.updated_at|ago }}<small>{{ p.updated_name }}</small></td>{% endmacro %}
 {% block body %}
 <div class="head">
-  <h1>Projects</h1>
+  <h1>All projects</h1>
   <form class="search" id="search" role="search" action="{{ url_for('main.projects') }}">
     {% for k in ('view', 'stage', 'sort', 'dir') %}{% if args.get(k) %}<input type="hidden" name="{{ k }}" value="{{ args[k] }}">{% endif %}{% endfor %}
-    <span class="find">{{ m.icon('search') }}<input type="search" name="q" value="{{ args.q }}" placeholder="Search anything: name, client, auditor, AMBAK number, address…" aria-label="Search projects" maxlength="200"></span>
+    <span class="find">{{ m.icon('search') }}<input type="search" name="q" value="{{ args.q }}" placeholder="Search anything: name, client, auditor, AMBAK number, address" aria-label="Search projects" maxlength="200"></span>
     {% if model.assign %}<select name="tester" aria-label="Tester"><option value="">Any tester</option>{% for u in people %}<option value="{{ u.id }}"{% if args.tester == u.id|string %} selected{% endif %}>{{ u.full_name }}{{ '' if u.active else ' (disabled)' }}</option>{% endfor %}</select>{% endif %}
     <button class="nojs">Search</button>
   </form>
   <div class="actions">
+    {% if is_manager() %}<a class="button" href="{{ url_for('main.import_start') }}">{{ m.icon('import') }}Import</a>{% endif %}
     <details class="menu">
-      <summary class="button">{{ m.icon('export') }}Export</summary>
+      <summary class="button">{{ m.icon('export') }}Export to Excel</summary>
       <div id="export-links">
         <a href="{{ url_for('main.export') }}">Every project, exactly the office format</a>
         <a data-filtered href="{{ link().replace('/projects', '/export', 1) }}">Only what is listed now, office format</a>
         <a href="{{ url_for('main.export', extra=1) }}">Every project, with row colours, added fields and last changes</a>
       </div>
     </details>
-    {% if is_manager() %}<a class="button main" href="{{ url_for('main.new_project') }}">{{ m.icon('plus') }}Add project</a>{% endif %}
   </div>
 </div>
-{% if steps %}
-<section class="start"><h2>Get started</h2><ol>{% for text, url, done in steps %}<li{% if done %} class="done"{% endif %}>{% if done %}{{ text }} <span>done</span>{% else %}<a href="{{ url }}">{{ text }}</a>{% endif %}</li>{% endfor %}</ol></section>
-{% endif %}
 <div id="results">
-  {% if not model.stages %}
-  <ul class="pipe" aria-label="Progress at CERT">
-    {% for key, text, note in (('', 'All projects', ''), ('to_register', 'To register with CERT', uploads.register_now ~ ' to register now' if uploads.register_now else 'Nothing to register now'), ('to_update', 'Pending update to CERT', 'Changed since the last update'), ('at_cert', 'Ongoing', 'Registered and still open'), ('closed', 'Closed', '')) %}
-    <li class="{{ key }}"><a href="{{ link(view='' if args.view == key else key) }}"{% if (args.view or '') == key %} aria-current="true"{% endif %}>{{ text }}<b>{{ uploads[key] }}</b>{% if note %}<small>{{ note }}</small>{% endif %}</a></li>
-    {% endfor %}
-  </ul>
-  {% else %}
+  {% if model.stages %}
   <ol class="pipe" aria-label="Filter by stage">
     {% for s, n in stages %}
     <li><a href="{{ link(stage='' if args.stage == s else s) }}"{% if args.stage == s %} aria-current="true"{% endif %}><span class="stage s{{ loop.index0 }}">{{ s }}</span><b>{{ n }}</b></a></li>
     {% endfor %}
   </ol>
   {% endif %}
-  <div class="panel">
-  <nav class="views" aria-label="Quick lists">
+  <nav class="tabs" aria-label="Show">
     {% for key, text in views %}
-    <a href="{{ link(view=key, stage='') }}"{% if (args.view or '') == key %} aria-current="true"{% endif %}>{{ text }}{% if counts.get(key) %} <b class="{{ key }}">{{ counts[key] }}</b>{% endif %}</a>
+    <a class="{{ key }}" href="{{ link(view=key, stage='') }}"{% if (args.view or '') == key %} aria-current="true"{% endif %}>{{ text }}{% if counts.get(key) is not none %} <b>{{ counts[key] }}</b>{% endif %}</a>
     {% endfor %}
-    {% if args.view == 'new' and total %}<form method="post" action="{{ url_for('main.all_seen') }}">{{ m.token() }}<button class="link">Mark all as seen</button></form>{% endif %}
-    <span class="cols" role="group" aria-label="Columns"><a href="{{ link(cols='excel') }}"{% if wide %} aria-current="true"{% endif %}>Excel columns</a><a href="{{ link(cols='short') }}"{% if not wide %} aria-current="true"{% endif %}>Short list</a></span>
   </nav>
-  {% if rows and not model.stages %}<p class="legend"><span class="swatch new"></span>New, no AMBAK number yet <span class="swatch pending"></span>Pending update to CERT {% if wide %}<span class="swatch"></span>Changed detail {% endif %}<span class="swatch scheduled"></span>Scheduled <span class="swatch closed"></span>Closed <span class="tag">New</span> Changed by someone else since you opened it</p>{% endif %}
+  <div class="panel">
+  <div class="above">
+    {% if not model.stages %}<p class="legend"><b>Row colours</b> <span class="swatch new"></span>New, no AMBAK number yet <span class="swatch pending"></span>Pending update to CERT{% if wide %} <span class="swatch"></span>The changed detail{% endif %} <span class="swatch scheduled"></span>Scheduled <span class="swatch closed"></span>Closed <span class="swatch edge"></span>Unread change</p>{% endif %}
+    {% if args.view == 'new' and total %}<form method="post" action="{{ url_for('main.all_seen') }}">{{ m.token() }}<button class="link">Mark all as read</button></form>{% endif %}
+    <span class="cols" role="group" aria-label="Columns"><a href="{{ link(cols='excel') }}"{% if wide %} aria-current="true"{% endif %}>All Excel columns</a><a href="{{ link(cols='short') }}"{% if not wide %} aria-current="true"{% endif %}>Short list</a></span>
+  </div>
   {% if rows or wide %}
   <div class="scroll" tabindex="0" role="region" aria-label="Project list">
   {% if wide %}

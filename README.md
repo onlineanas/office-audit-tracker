@@ -2,15 +2,17 @@
 
 A web app that replaces the Excel audit tracker. It runs on one office PC, and everyone else opens it in a browser on the office network. It needs no internet after installation.
 
+![Overview](docs/overview.png)
+
 ![Project list](docs/projects.png)
 
 **What it does**
 
-- Shows the 22 columns of the office sheet in the same order and wording, plus optional fields an admin adds in the app
-- Follows each project through CERT: planned, to register on its start date, changed since the last upload, in progress, closed
+- Opens with what is waiting: projects to register with CERT, changes CERT does not have yet, projects ready to close
+- Shows the 22 columns of the office sheet as a bordered table, in the same order and wording, with coloured rows
 - Keeps auditors, dates and report date for each audit version, and starts the next one for a re-verification
-- Colours closed and scheduled rows and changed cells, on screen and in the Excel export
-- Exports to the office's own Excel layout, with its colours, widths, borders and number formats
+- Keeps a changed project highlighted until the auditor marks it as updated at CERT
+- Exports to the office's own Excel template with nothing added; colours and added fields come as a separate export
 - Imports the existing Excel file, or cells pasted from Excel, and shows problems before saving anything
 - Searches everything while you type: every field, including auditors, AMBAK number, address, scope and remarks
 - Shows audit periods and report dates on a calendar
@@ -115,15 +117,16 @@ If the PC's name or IP address changes, run `new-certificate` (see [Admin comman
 
 ## First steps
 
-1. **Users**: add everyone with a role. Each gets a one-time password that is shown once.
-2. **Import**: choose your current Excel file, check the rows and import. Dates are read day first.
-3. **Fields**: add anything the office sheet lacks.
+1. **Admin → Users and roles**: add everyone with a role. Each gets a one-time password that is shown once.
+2. **Import** (on All projects): choose your current Excel file, check the rows and import. Dates are read day first.
+3. **Admin → Fields**: add anything the office sheet lacks.
 
 | Role | Can do |
 |---|---|
 | Admin | Everything, including users, fields, archive, activity log and backups |
-| Manager | Add, edit, import and export; enter AMBAK numbers, mark uploads and close projects |
-| Viewer | View and export |
+| HR | Add, edit, import and export projects; start re-verifications; close. For the HR team and project managers |
+| Auditor | Everything HR can, and registers with CERT: enters the AMBAK number and marks changes as updated. No users, fields or logs |
+| Others | View and export |
 
 Tell staff that activity is recorded. The sign-in page also says so.
 
@@ -131,19 +134,21 @@ Date boxes follow the browser's language. If they show month first, set the brow
 
 ## Working with CERT
 
-1. **Add project**: staff fill in the details. A planned audit needs its expected start date, which cannot be in the past. The project page lists what CERT still needs.
-2. **Register now** lists projects whose start date has come. Register them with CERT, open the project and enter the AMBAK number. The AMBAK Platform Status becomes Added. A number cannot be used twice.
+1. **Add project**: HR or the auditor fills in what is known. Tick **Not assigned** when there is no PO number or project code. A planned audit needs its expected start date, which cannot be in the past.
+2. **Register with CERT now** on the auditor's overview lists projects whose start date has come. **Copy** puts a detail on the clipboard for the AMBAK portal. Then enter the number CERT issued. It cannot be used twice.
 3. **Re-verification**: open the project and choose it. Fill in the next version's auditors and start date, and the scope if it changed. The AMBAK number stays the same.
-4. **Changed since upload** lists projects edited after the last upload. The changed cells stay yellow for everyone. Update CERT, then choose **Mark as uploaded to CERT**.
-5. **Close project** when everything is fixed, with the certificate number if you have it. The AMBAK Platform Status becomes Finalized. A later re-verification opens the project again.
+4. **Pending update to CERT** lists projects changed since the last update, with the old and new values. Update CERT, then choose **Mark as updated at CERT**. A change made after you opened the page stays marked.
+5. **All fixed, ready to close** tells the auditor that a project is finished.
+6. **Close project**: confirm the final scope and enter the certificate number. A later re-verification opens the project again.
 
 | Colour | Meaning |
 |---|---|
-| Blue row | Scheduled: Audit Progress is Not Started. “Planned” in an imported file is read as Not Started |
+| Violet row | New, no AMBAK number yet |
+| Yellow row | Pending update to CERT. The changed details are a darker yellow. This shows over blue and green. Remarks, overall status and the AMBAK columns do not count |
+| Blue row | Scheduled: Audit Progress is Not Started. A new project stays blue until its start date |
 | Green row | Closed: AMBAK Platform Status is Finalized |
-| Yellow cell | Changed since the last upload. Remarks and the AMBAK columns do not count |
 
-The Excel export uses the same colours. They are set in `app/static/style.css` and `app/excel.py`.
+The colours are set in `app/static/style.css` and `app/excel.py`.
 
 ## Backup and restore
 
@@ -196,7 +201,7 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 | `session_idle_hours` | 8 | Sign out after this long without use |
 | `backup_time`, `backup_keep`, `backup_second_folder` | 13:00, 30, none | Backups |
 
-Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades.
+Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades. To let HR enter the AMBAK number and mark updates too, set `"managers_register"` to `true` in that copy.
 
 The app can also follow stages, planning dates and assigned testers. They are off because the office tracks that work elsewhere. To use them, fill `"stages"` in that copy, for example `["Proposal", "Testing", "Closed"]`, and remove `"hidden": true` from the date fields, or set `"assign_testers"` to `true`. The Tester role then lets assigned people update progress, report dates, overall status and remarks.
 

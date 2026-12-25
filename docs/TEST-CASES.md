@@ -12,18 +12,21 @@ Each requirement from the specification, what is checked, and the automated test
 | FR4 | Who added and changed each project | User, time, old and new value | `test_history_names_who_added_and_changed` `test_saving_without_changes_leaves_no_history` |
 | FR5 | Mark changes from the last 48 hours | Mark is shown | `test_recent_changes_are_marked` |
 | FR6 | Calendar | Every kind of date on its own day; day-first reading | `test_calendar_puts_dates_on_the_right_day` `test_dates_are_day_first` |
-| FR7 | Excel export keeps formatting | Values, fonts, colours, borders, widths, heights, number formats, frozen heading and zoom equal the office template | `test_import_then_export_gives_the_same_sheet` `test_export_follows_the_filter_and_adds_details` `test_all_office_columns_are_recognised` |
+| FR7 | Excel export keeps formatting | Values, fonts, colours, borders, widths, heights, number formats, partly bold headings, frozen heading and zoom equal the office template; nothing is added | `test_plain_export_is_the_office_template_and_nothing_else` `test_import_then_export_gives_the_same_sheet` `test_export_follows_the_filter_and_adds_details` `test_all_office_columns_are_recognised` |
 | FR8 | Import a file or pasted cells | Good rows added, bad rows explained, duplicates skipped, nothing saved before confirming, damaged files refused | `test_bad_rows_are_reported_and_good_ones_added` `test_second_import_skips_what_is_already_there` `test_paste_with_and_without_headings` `test_damaged_or_wrong_files_are_refused` `test_unknown_columns_are_pointed_out` |
 | FR9 | Activity log, with failed and blocked attempts | User, time, IP, browser, language, device ID | `test_activity_shows_who_from_where_and_with_what` `test_nothing_opens_without_signing_in` |
 | FR10 | Highlight changes since each user's last visit | Each user has their own unread changes | `test_unseen_changes_are_highlighted_per_user` |
 | FR11 | Archive, with logging | Admin only, hidden from others, history kept, can be restored | `test_archive_is_admin_only_and_keeps_history` |
 | Added | Admins add optional fields | Add, rename, hide and show without losing data; search, calendar, export and import | `test_admin_adds_optional_fields` `test_field_rules` `test_added_fields_survive_a_restart` `test_added_fields_export_after_the_office_columns_and_import_back` |
 | CERT | New projects wait for an AMBAK number | Listed until the number is entered; the number is unique; the status becomes Added; imported rows with a number count as uploaded | `test_new_project_waits_for_its_ambak_number` `test_imported_rows_with_a_number_are_already_at_cert` |
-| CERT | Changes stay highlighted until uploaded | Opening the project does not clear them; changes made during an upload stay marked; remarks do not count | `test_changes_stay_marked_until_uploaded_to_cert` `test_only_staff_who_manage_may_record_an_upload` |
+| CERT | Adding a project asks only what is known | No AMBAK or certificate fields; PO number and project code can be Not assigned, several times | `test_a_new_project_is_not_asked_for_what_cert_issues` `test_po_number_and_project_code_can_be_marked_not_assigned` |
+| CERT | Only the auditor and admin register | HR is refused the number, the status and marking as updated, also through import; a setting allows it | `test_managers_do_not_enter_the_ambak_number` `test_managers_may_register_when_the_office_wants_that` |
+| CERT | Overview | Each role sees its own waiting projects; the next one is offered | `test_overview_shows_each_person_what_is_waiting` |
+| CERT | The whole row stays marked until updated | Opening the project does not clear them; changes made during an upload stay marked; remarks do not count | `test_changes_stay_marked_until_uploaded_to_cert` `test_whole_row_is_marked_until_cert_is_up_to_date` `test_only_staff_who_manage_may_record_an_upload` |
 | CERT | Planned audits | A start date is needed and cannot be in the past; passed dates do not block other changes; projects to register are listed and on the calendar | `test_planned_audit_needs_a_start_date_from_today_on` `test_registration_list_follows_the_start_date` `test_planned_is_read_as_the_sheets_not_started` |
-| CERT | Closing | Needs a number and no waiting changes; sets the status columns; opens again for a re-verification | `test_closing_a_project` |
+| CERT | Closing | Needs a number and no waiting changes; sets the status columns; the final scope can be corrected and the old one stays in the history; opens again for a re-verification | `test_closing_a_project` `test_finished_projects_are_closed_with_their_final_scope` `test_a_project_cannot_be_closed_without_its_number` |
 | CERT | Entry boxes for versions, Others and the representative | Written as the sheet's own text; old text is kept exactly; mistakes explained; testers fill in report dates only | `test_boxes_write_the_sheets_own_text` `test_saving_the_boxes_unchanged_keeps_the_sheets_spelling` `test_text_that_does_not_fit_the_boxes_stays_editable` `test_mistakes_in_the_boxes_are_explained` `test_tester_fills_in_report_dates_only` |
-| CERT | Colours in the export | Closed, scheduled and changed are filled; everything else keeps the office format | `test_export_colours_closed_scheduled_and_changed` |
+| CERT | Separate export with colours | New, pending, closed, scheduled and changed are filled; everything else keeps the office format | `test_export_colours_closed_scheduled_and_changed` |
 | CERT | Re-verification | The next version line is started; lines left empty are not saved | `test_reverification_starts_the_next_version` |
 | Optional | Assigned testers, off by default | Nothing to assign or filter by, and no rights from old assignments; when switched on, only assigned projects and allowed fields; namesakes | `test_no_work_assignment` `test_tester_updates_only_own_projects_and_fields` `test_two_testers_with_the_same_name` |
 | Optional | Stages and planning dates, off by default | Hidden everywhere until switched on; no overdue or due-soon marks | `test_no_stages_or_deadline_tracking` |
@@ -33,13 +36,14 @@ Each requirement from the specification, what is checked, and the automated test
 
 `test_who_may_change_a_project` runs this table against the server, not the buttons. The tester columns apply only when assigned testers are switched on; otherwise a tester can only view.
 
-| | Admin | Manager | Tester, own project | Tester, other project | Viewer |
-|---|---|---|---|---|---|
-| View, search, export | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Progress, report dates, overall status, remarks | ✓ | ✓ | ✓ | refused | refused |
-| Other project fields, assigning | ✓ | ✓ | refused | refused | refused |
-| Add, import, AMBAK number, mark as uploaded | ✓ | ✓ | refused | refused | refused |
-| Archive, users, fields, activity, backups | ✓ | refused | refused | refused | refused |
+| | Admin | Auditor | HR | Tester, own project | Tester, other project | Others |
+|---|---|---|---|---|---|---|
+| View, search, export | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Progress, report dates, overall status, remarks | ✓ | ✓ | ✓ | ✓ | refused | refused |
+| Other project fields, re-verification, closing | ✓ | ✓ | ✓ | refused | refused | refused |
+| Add, import | ✓ | ✓ | ✓ | refused | refused | refused |
+| AMBAK number, mark as updated at CERT | ✓ | ✓ | refused | refused | refused | refused |
+| Archive, users, fields, activity, backups | ✓ | refused | refused | refused | refused | refused |
 
 More: `test_roles_are_enforced_on_the_server` `test_role_change_applies_at_once` `test_every_route_is_covered_by_a_check` `test_unknown_role_or_field_cannot_be_slipped_in`
 
@@ -59,7 +63,7 @@ More: `test_roles_are_enforced_on_the_server` `test_role_change_applies_at_once`
 | Recovers after a sudden stop, keeps answering under bad traffic | `test_data_survives_a_sudden_stop` `test_garbage_does_not_stop_the_server` `test_silent_connections_do_not_block_others` |
 | Backup and tested restore, second drive, settings on screen | `test_backup_and_restore` `test_failing_second_folder_is_reported` `test_old_backups_are_trimmed` `test_bad_backups_are_refused` `test_backup_settings_from_the_screen` |
 | 10,000 projects | `test_ten_thousand_projects_stay_quick`: on the build machine, list and search took about 0.1 seconds and a full export 2 to 3 seconds |
-| Upgrade keeps data | `test_data_from_version_1_0_is_upgraded` |
+| Upgrade keeps data | `test_data_from_version_1_0_is_upgraded` `test_users_of_an_older_version_are_kept_when_the_auditor_role_is_added` |
 | No office data in the repository | `test_template_holds_no_office_data` |
 | Install, use, crash, upgrade and uninstall on Windows Server, Ubuntu 22.04 and 24.04, and Docker | GitHub workflows `Tests` and `Setup file` |
 

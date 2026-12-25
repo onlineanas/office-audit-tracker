@@ -95,7 +95,7 @@ def test_two_people_editing_different_fields_both_win(browser, add):
     assert m.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "new", "po_number": "1"}).status_code == 302
     assert b.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "old", "po_number": "2"}).status_code == 302
     page = text(m.get(f"/projects/{pid}"))
-    assert "<dd>new</dd>" in page and "<dd>2</dd>" in page
+    assert "<dd><span>new</span>" in page and "<dd><span>2</span>" in page
 
 
 def test_two_people_editing_the_same_field_are_told(browser, add, con):
@@ -177,16 +177,17 @@ def test_list_form_and_project_page_follow_the_excel_sheet(browser, add):
     assert shown(text(m.get("/projects?cols=excel")), r"<th scope=\"col\".*?</th>")[:22] == office      # even with no projects
     pid = add()
     assert shown(text(m.get("/projects")), r"<th scope=\"col\".*?</th>")[:22] == office
-    assert shown(text(m.get(f"/projects/{pid}")), r"<dt>(.*?)</dt>") == office
+    page = text(m.get(f"/projects/{pid}"))
+    assert shown(page, r"<dt>(.*?)</dt>") == office
     form = r"<label for=.*?</label>|<span class=\"label\".*?</span>"
     assert shown(text(m.get(f"/projects/{pid}/edit")), form)[:22] == office
     # what CERT issues later is not asked for when a project is added
-    assert shown(text(m.get("/projects/new")), form) == [h for h in office if not re.match("AMBAK|Certificate", h)]
+    assert shown(text(m.get("/projects/new")), form) == [h for h in office if not re.match("Sl No|AMBAK|Certificate|Report|Overall", h)]
 
 
 def test_a_project_cannot_be_closed_without_its_number(browser, add):
     pid = add()
-    assert "Enter the AMBAK number before closing" in text(browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "ambak_status": "Finalized"}))
+    assert "Enter the AMBAK number before closing" in text(browser("rita").post(f"/projects/{pid}/edit", {"version": "1", "ambak_status": "Finalized"}))
 
 
 def test_short_list_is_remembered(browser, add):
@@ -335,7 +336,7 @@ def test_changes_stay_marked_until_uploaded_to_cert(browser, add, con):
     assert in_list(v, "at_cert")                                # remarks are not sent to CERT
     m.post(f"/projects/{pid}/edit", {"version": "2", "auditor_names": "Version 1 - Tara\nVersion 2 - Theo"})
     for _ in range(2):                                          # opening the project does not clear it
-        assert 'class="versions changed"' in text(v.get(f"/projects/{pid}"))
+        assert '<td class="changed"><div class="pair"><span>Theo' in text(v.get(f"/projects/{pid}"))
         assert 'class="versions changed"' in text(v.get("/projects?view=to_update"))
     m.post(f"/projects/{pid}/edit", {"version": "3", "auditor_names": "Version 1 - Tara"})
     assert in_list(v, "at_cert")                                # put back as it was
@@ -494,7 +495,7 @@ def test_closing_a_project(browser, add, con):
     assert "ACME" in page and 'class="closed' in page and not in_list(v, "at_cert")
     assert 'id="add-version"' not in text(m.get(f"/projects/{pid}/edit"))
     # a later re-verification opens it again with the same number
-    assert '<option selected value="Added">' in text(m.get(f"/projects/{pid}/edit?reverify=1"))
+    assert 'name="reopen"' in text(m.get(f"/projects/{pid}/edit?reverify=1"))
 
 
 def test_managers_do_not_enter_the_ambak_number(browser, add, con):
@@ -505,6 +506,7 @@ def test_managers_do_not_enter_the_ambak_number(browser, add, con):
     assert 'name="ambak_audit_number"' not in text(m.get("/projects/new")) and 'name="ambak_audit_number"' in text(r.get(f"/projects/{pid}/edit"))
     assert m.post(f"/projects/{pid}/cert", {"version": "1", "number": "X"}).status_code == 403
     assert m.post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "X"}).status_code == 403
+    assert m.post(f"/projects/{pid}/edit", {"version": "1", "ambak_status": "Finalized"}).status_code == 403     # would clear the marks
     assert m.post("/projects/new", {"project_name": "P", "client_name": "C", "ambak_audit_number": "X"}).status_code == 400
     page = m.post("/import", {"cells": "Mirox Project Name\tClient Name\tAMBAK Audit Number\nA\tB\tX9"}).location
     assert "You cannot bring in AMBAK Audit Number" in text(m.get(page))
@@ -571,6 +573,27 @@ def test_po_number_and_project_code_can_be_marked_not_assigned(browser, add, con
     page = r.post("/import", {"cells": "Mirox Project Name\tClient Name\tMirox Project Code\nP3\tC\tNOT ASSIGNED"}).location
     r.post(page)
     assert stored(con, 3)["project_code"] == "Not assigned"
+
+
+def test_overview_shows_each_person_what_is_waiting(browser, add):
+    add(project_name="NEWONE", audit_progress="Audit Started")
+    add(project_name="LATERONE", audit_progress="Not Started", auditing_period=f"Version 1 - {LATER:%d-%m-%Y}")
+    changed = add(project_name="CHANGEDONE", ambak_audit_number="A1")
+    add(project_name="DONEONE", ambak_audit_number="A2", overall_status="Completed")
+    browser("mona").post(f"/projects/{changed}/edit", {"version": "1", "client_name": "New"})
+
+    def queues(name):
+        b = browser(name)
+        assert b.get("/").location == "/overview"
+        page = text(b.get("/overview"))
+        return {k: re.findall(r'class="row"[^>]*>(\w+)', part.split("</section>")[0]) for k, part in re.findall(r'class="queue (\w+)">(.*?)</section>', page, re.S)}
+    work = {"register_now": ["NEWONE"], "to_update": ["CHANGEDONE"], "ready": ["DONEONE"]}
+    assert queues("rita") == queues("boss") == work
+    assert queues("mona") == queues("vik") == {"to_register": ["NEWONE", "LATERONE"], "to_update": ["CHANGEDONE"], "scheduled": ["LATERONE"]}
+    assert "Add a project" in text(browser("mona").get("/overview")) and "Add project" not in text(browser("vik").get("/overview"))
+    # after one is done the next one is offered
+    after = browser("rita").post("/projects/1/cert", {"version": "1", "number": "A3"}, follow=True)
+    assert "Next to update at CERT" in text(after) and "CHANGEDONE" in text(after)
 
 
 def test_whole_row_is_marked_until_cert_is_up_to_date(browser, add, con):
