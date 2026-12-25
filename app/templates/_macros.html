@@ -100,7 +100,7 @@
   {% set aria %}id="{{ k }}" name="{{ k }}"{% if err %} aria-invalid="true"{% endif %} aria-describedby="{{ k }}-help"{% endset %}
   {% if f.type == 'choice' %}
   <select {{ aria|safe }}>
-    <option value=""></option>
+    {% if p or k != 'audit_progress' or not value %}<option value=""></option>{% endif %}
     {% for o in f.options %}<option{% if o == value %} selected{% endif %} value="{{ o }}">{{ 'Planned (Not Started)' if o == 'Not Started' else o }}</option>{% endfor %}
     {% if value and value not in f.options %}<option selected>{{ value }}</option>{% endif %}
   </select>

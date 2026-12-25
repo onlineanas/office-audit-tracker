@@ -134,7 +134,7 @@ Date boxes follow the browser's language. If they show month first, set the brow
 
 ## Working with CERT
 
-1. **Add project**: HR or the auditor fills in what is known. Tick **Not assigned** when there is no PO number or project code. A planned audit needs its expected start date, which cannot be in the past.
+1. **Add project**: HR or the auditor fills in what is known. Tick **Not assigned** when there is no PO number or project code. Choose whether the audit is planned or has started. A planned audit needs its expected start date, which cannot be in the past.
 2. **Register with CERT now** on the auditor's overview lists projects whose start date has come. **Copy** puts a detail on the clipboard for the AMBAK portal. Then enter the number CERT issued. It cannot be used twice.
 3. **Re-verification**: open the project and choose it. Fill in the next version's auditors and start date, and the scope if it changed. The AMBAK number stays the same.
 4. **Pending update to CERT** lists projects changed since the last update, with the old and new values. Update CERT, then choose **Mark as updated at CERT**. A change made after you opened the page stays marked.
@@ -144,7 +144,7 @@ Date boxes follow the browser's language. If they show month first, set the brow
 | Colour | Meaning |
 |---|---|
 | Violet row | New, no AMBAK number yet |
-| Yellow row | Pending update to CERT. The changed details are a darker yellow. This shows over blue and green. Remarks, overall status and the AMBAK columns do not count |
+| Yellow row | Pending update to CERT. The changed details are a darker yellow. This shows over blue and green. Remarks, overall status, the certificate and the AMBAK columns do not count |
 | Blue row | Scheduled: Audit Progress is Not Started. A new project stays blue until its start date |
 | Green row | Closed: AMBAK Platform Status is Finalized |
 

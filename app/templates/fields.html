@@ -2,7 +2,7 @@
 {% block title %}Fields{% endblock %}
 {% block body %}
 <h1>Fields</h1>
-<p>Add your own details to every project. New fields are optional to fill in, can be searched, and come after the office columns in the Excel export.</p>
+<p>Add your own details to every project. New fields are optional to fill in, can be searched, and are in the Excel export with colours and added fields. The other exports keep the office template as it is.</p>
 {% if error %}<p class="flash error" role="alert">{{ error }}</p>{% endif %}
 {% set f = form if error and request.endpoint == 'main.fields' else {} %}
 <form method="post" action="{{ url_for('main.fields') }}" class="record">

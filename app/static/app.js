@@ -42,6 +42,20 @@ document.addEventListener("click", e => {
   if (link && !e.target.closest("a,button") && !String(getSelection())) link.click();
 });
 
+// Date boxes follow the browser's language, so say the chosen date in words too.
+const say = box => {
+  let note = box.nextElementSibling;
+  if (!note || !note.matches(".said")) {
+    note = document.createElement("small");
+    note.className = "said";
+    box.after(note);
+  }
+  note.textContent = box.value ? new Date(box.value + "T00:00").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "";
+};
+const dates = () => $$("input[type=date]").forEach(say);
+document.addEventListener("input", e => { if (e.target.matches("input[type=date]")) say(e.target); });
+dates();
+
 // One more row for the next audit version.
 const body = $("#versions .entry tbody");
 if (body && $("form[data-guard]")) {
@@ -62,6 +76,7 @@ if (body && $("form[data-guard]")) {
     $$("input", row).forEach(n => { n.value = n.defaultValue = n.name === "v_no" ? next : ""; });
     body.append(row);
     $("[name=v_auditors]", row).focus();
+    dates();
     limit();
   });
   $("form[data-guard]").addEventListener("input", limit);

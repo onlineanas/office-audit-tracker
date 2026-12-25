@@ -19,7 +19,7 @@
     <div class="scroll"><table class="list">
       <thead><tr><th scope="col">Project</th><th scope="col">Client</th><th scope="col">{{ {'to_update': 'Changed', 'ready': 'AMBAK number'}.get(view, 'Audit start') }}</th><th scope="col"><span class="skip">Open</span></th></tr></thead>
       <tbody>{% for p in rows[view] %}<tr>
-        <th scope="row"><a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a><small>{{ p.data.project_code }}</small></th>
+        <th scope="row"><a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a><small>{{ p.data.project_code if p.data.project_code != model.by_key.project_code.get('none') }}</small></th>
         <td>{{ p.data.client_name }}</td>
         <td>{% if view == 'to_update' %}{% for k in p.to_upload %}{{ model.label(k) }}{{ ', ' if not loop.last }}{% endfor %}{% elif view == 'ready' %}{{ p.data.ambak_audit_number }}{% else %}{{ p.start_date|day or 'No date' }}{% endif %}</td>
         <td class="do"><a class="button" href="{{ url_for('main.project', pid=p.id) }}">{{ button }}</a></td></tr>{% endfor %}</tbody>

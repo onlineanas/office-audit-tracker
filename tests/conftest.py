@@ -106,7 +106,7 @@ def add(app, browser, con):
             assert not errors
             with db.tx(con):
                 return model.add(con, who, values, stage, testers)
-        r = mona.post("/projects/new", {"stage": "Proposal", "testers_shown": "1", "testers": [str(t) for t in testers], **data})
+        r = mona.post("/projects/new", {"stage": "Proposal", "testers_shown": "1", "testers": [str(t) for t in testers], "audit_progress": "Audit Started", **data})
         assert r.status_code == 302, text(r)
         return int(r.location.rsplit("/", 1)[1])
     return go

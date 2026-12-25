@@ -9,7 +9,7 @@ LIMITS = {"text": 300, "suggest": 300, "choice": 100, "date": 40, "long": 5000, 
 CUSTOM_GROUP = "More details"
 NUMBER, AMBAK = "ambak_audit_number", "ambak_status"
 FROM_CERT = {NUMBER, AMBAK, "certificate_status", "certificate_number"}     # known only after a project is registered
-NOT_FOR_CERT = {NUMBER, AMBAK, "overall_status", "remarks", "stage", "testers"}      # a change here needs no new upload
+NOT_FOR_CERT = FROM_CERT | {"overall_status", "remarks", "stage", "testers"}      # a change here needs no new upload
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 
 
@@ -17,7 +17,7 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff
 CLOSED = "(COALESCE(json_extract(p.data,'$.ambak_status'),'')='Finalized')"
 NEW = f"(NOT {CLOSED} AND json_extract(p.data,'$.ambak_audit_number') IS NULL)"
 CHANGED = "(p.to_upload!='[]')"                 # only projects with a number get these marks, closed ones too
-STEPS = {"to_register": NEW, "to_update": CHANGED, "at_cert": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED})", "closed": CLOSED,
+STEPS = {"to_register": NEW, "to_update": CHANGED, "at_cert": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED})", "closed": f"({CLOSED} AND NOT {CHANGED})",
          "scheduled": f"(NOT {CLOSED} AND json_extract(p.data,'$.audit_progress')='Not Started')",
          "ready": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED} AND json_extract(p.data,'$.overall_status')='Completed')",
          "register_now": f"({NEW} AND COALESCE(p.start_date,'')<=?)"}        # the only one with a value to bind: today

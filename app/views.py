@@ -18,7 +18,7 @@ from .db import meta, now, set_meta, tx
 from .projects import AMBAK, FROM_CERT, NEW, NUMBER, Conflict, Duplicate, clean_text, mark_seen, tester_names
 
 bp = Blueprint("main", __name__)
-OPEN = {"main.login", "main.healthz", "main.certificate", "static"}
+OPEN = {"main.login", "main.healthz", "main.favicon", "main.certificate", "static"}
 PAGE = 100
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -302,6 +302,8 @@ def new_project():
     raw = {"overall_status": "Ongoing", **raw, AMBAK: "Not Included"}
     values, errors = M().clean(raw)
     errors |= wrong
+    if "audit_progress" in M().by_key and not values.get("audit_progress"):
+        errors.setdefault("audit_progress", "Choose whether the audit is planned or has started.")
     check_process(values, {}, errors)
     stage = request.form.get("stage", "") if M().stages else ""
     ids, ok = picked_testers()
@@ -322,10 +324,17 @@ def new_project():
         return form_page(None, {**raw, "stage": stage, "tester_ids": set(ids)}, errors, 400, rows=entry.sent_rows(request.form))
     log_event("Added project", f"#{pid} {values['project_name']}")
     flash("Project added.")
-    for n in [*M().notes(values), M().same_code(g.db, pid, values)]:
+    for n in [*notes(values), M().same_code(g.db, pid, values)]:
         if n:
             flash(n, "note")
     return redirect(url_for("main.project", pid=pid))
+
+
+def notes(values):
+    """Things worth a second look that do not stop saving."""
+    rows = entry.versions(values) if values.get("audit_progress") == "Audit Started" else None
+    undated = rows is not None and not (rows and rows[-1]["start"])
+    return [*M().notes(values), *(["The audit has started, but its start date is not filled in."] if undated else [])]
 
 
 def follow_up(values):
@@ -355,7 +364,7 @@ def project(pid):
             h["first"] = [(k, first[k]) for k in ["stage", "testers", *[f["key"] for f in M().fields]] if first.get(k)]
     mark_seen(g.db, g.user["id"], pid)
     log_event("Viewed project", f"#{pid} {p['data'].get('project_name', '')}")
-    return render_template("project.html", p=p, entry=entry, following=next_in_line(pid) if request.args.get("done") else None, history=history, fresh=fresh, allowed=editable(p), notes=M().notes(p["data"]),
+    return render_template("project.html", p=p, entry=entry, following=next_in_line(pid) if request.args.get("done") else None, history=history, fresh=fresh, allowed=editable(p), notes=notes(p["data"]),
                            missing=M().missing(p["data"]), follow_up=follow_up(p["data"]), rows=entry.versions(p["data"]),
                            before=M().changed_since(g.db, pid, p["cert_version"], p["data"]))
 
@@ -966,6 +975,12 @@ def certificate():
     if not path.exists():
         abort(404)
     return send_file(path, mimetype="application/x-x509-ca-cert", as_attachment=True, download_name="audit-tracker.crt")
+
+
+@bp.get("/favicon.ico")
+def favicon():
+    """Browsers ask for this address on their own."""
+    return current_app.send_static_file("icon.svg")
 
 
 @bp.get("/healthz")

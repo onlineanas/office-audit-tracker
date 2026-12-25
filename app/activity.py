@@ -8,7 +8,7 @@ from flask import current_app, g, request
 from .db import now
 from .projects import clean_text
 
-SKIP = ("/static/", "/healthz")
+SKIP = ("/static/", "/healthz", "/favicon.ico")
 DEVICE_COOKIE = "device_id"
 
 

@@ -411,3 +411,6 @@ a.ev:hover { text-decoration: underline; }
   .cal time span { display: inline; }
 }
 @media print { .bar, .actions, .search, .tabs, .savebar { display: none; } .scroll { overflow: visible; } }
+
+.said { display: block; color: var(--soft); font-size: .84rem; }
+.said:empty { display: none; }

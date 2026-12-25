@@ -8,7 +8,7 @@
 {% set finished = p.data.overall_status == 'Completed' %}
 {% set reopen = url_for('main.edit_project', pid=p.id, reverify=1) %}
 <div class="head">
-  <div><h1>{{ p.data.project_name|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{% set look = model.colour(p, today()) %}<span class="state {{ look }}">{{ {'new': 'New, no AMBAK number yet', 'pending': 'Pending update to CERT', 'scheduled': 'Scheduled', 'closed': 'Closed'}.get(look, 'Ongoing') }}</span>{% endif %}{% for x in (p.data.project_code, p.data.client_name, 'AMBAK ' ~ number if number) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
+  <div><h1>{{ p.data.project_name|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{% set look = model.colour(p, today()) %}<span class="state {{ look }}">{{ {'new': 'New, no AMBAK number yet', 'pending': 'Pending update to CERT', 'scheduled': 'Scheduled', 'closed': 'Closed'}.get(look, 'Ongoing') }}</span>{% endif %}{% for x in (p.data.project_code if p.data.project_code != model.by_key.project_code.get('none'), p.data.client_name, 'AMBAK ' ~ number if number) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
   <div class="actions">
     {% if allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id) }}">{{ m.icon('edit') }}{{ 'Edit' if is_manager() else 'Update status' }}</a>{% endif %}
     {% if is_manager() and allowed and number and not closed %}<a class="button" href="{{ reopen }}">Re-verification</a>{% endif %}
@@ -43,7 +43,7 @@
   {% if is_manager() %}<a class="button main" href="{{ reopen }}">Reopen for re-verification</a>{% endif %}
   {% elif not number %}
   <div><h2>To register with CERT</h2>
-    <p>{% if not p.start_date %}No expected start date is given.{% elif p.start_date > today().isoformat() %}Register it on the expected start date, {{ p.start_date|day }}.{% elif p.start_date == today().isoformat() %}The audit starts today, so register it today.{% else %}The start date was {{ p.start_date|day }}, so register it now.{% endif %} Then enter the number CERT issues.</p>
+    <p>{% if not p.start_date %}No expected start date is given.{% elif p.start_date > today().isoformat() %}The expected start date is {{ p.start_date|day }}.{% elif p.start_date == today().isoformat() %}The audit starts today.{% else %}The start date was {{ p.start_date|day }}.{% endif %}{{ ' ' }}{% if may_register() %}{{ 'Register it on that day' if p.start_date and p.start_date > today().isoformat() else 'Register it now' }}, then enter the number CERT issues.{% else %}The auditor registers it with CERT and enters the AMBAK number.{% endif %}</p>
     {% if missing %}<p class="warn">Still missing: {{ missing|join(', ') }}</p>{% endif %}</div>
   {% if may_register() %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}">
     <input name="number" aria-label="AMBAK Audit Number" placeholder="AMBAK Audit Number" maxlength="300" autocomplete="off" required><button class="main">Save number</button></form>{% endif %}

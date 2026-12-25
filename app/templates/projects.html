@@ -83,7 +83,7 @@
     {% for p in rows %}
     <tr class="{{ model.colour(p, today()) }}{{ ' unread' if p.unread }}">
       <td class="num">{{ p.id }}</td>
-      <th scope="row">{{ name(p) }}<small>{{ p.data.project_code }}</small></th>
+      <th scope="row">{{ name(p) }}<small>{{ p.data.project_code if p.data.project_code != model.by_key.project_code.get('none') }}</small></th>
       <td>{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{{ p.data.ambak_audit_number or 'Not yet' }}{% if not p.data.ambak_audit_number %}{{ m.register(p) }}{% endif %}{% if p.to_upload %}<small class="warn">Pending update to CERT</small>{% endif %}{% endif %}</td>
       <td>{{ p.data.client_name }}</td>
       <td>{{ p.data.audit_type }}</td>

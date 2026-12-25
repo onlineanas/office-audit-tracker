@@ -76,7 +76,7 @@ def test_add_and_edit(browser, add):
     ({"project_name": "x" * 301}, "Too long"), ({"testers": "9999"}, "no longer available")])
 @pytest.mark.work
 def test_invalid_values_are_refused_and_typing_is_kept(browser, con, bad, msg):
-    r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal", "remarks": "keep me", **bad})
+    r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "audit_progress": "Audit Started", "stage": "Proposal", "remarks": "keep me", **bad})
     assert r.status_code == 400 and msg in text(r) and "keep me" in text(r)
     assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
 
@@ -119,7 +119,7 @@ def test_audit_number_stays_unique_when_editing(browser, add):
 @pytest.mark.parametrize("value", ["தமிழ் മലയാളം हिन्दी", "O'Brien & Sons <Ltd>", "a" * 300, "  spaces around  ", "x\u200by"])
 def test_unusual_but_valid_text_is_kept(browser, con, value):
     m = browser("mona")
-    assert m.post("/projects/new", {"project_name": value, "client_name": "C", "stage": "Proposal"}).status_code == 302
+    assert m.post("/projects/new", {"project_name": value, "client_name": "C", "audit_progress": "Audit Started", "stage": "Proposal"}).status_code == 302
     assert con.execute("SELECT json_extract(data,'$.project_name') FROM projects").fetchone()[0] == value.strip()
     assert m.get("/export").status_code == 200
 
@@ -129,7 +129,7 @@ def test_every_date_field_refuses_nonsense(browser, app):
     m = browser("mona")
     for f in (f for f in app.config["MODEL"].fields if f["type"] == "date"):
         for bad in ("2026-02-30", "00-00-0000", "1/1", "99999999", "2026-13-01", "1889-01-01", "<b>"):
-            r = m.post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal", f["key"]: bad})
+            r = m.post("/projects/new", {"project_name": "P", "client_name": "C", "audit_progress": "Audit Started", "stage": "Proposal", f["key"]: bad})
             assert r.status_code == 400 and "is not a date" in text(r), (f["key"], bad)
 
 
@@ -362,6 +362,34 @@ def test_a_change_made_while_registering_stays_marked(browser, add, con):
     assert json.loads(con.execute("SELECT to_upload FROM projects").fetchone()[0]) == ["client_name"] and in_list(r, "to_update")
 
 
+def test_the_certificate_and_a_closed_project_with_changes(browser, app, add, con):
+    pid = add(ambak_audit_number="AUD1", ambak_status="Finalized")
+    m, model = browser("mona"), app.config["MODEL"]
+    m.post(f"/projects/{pid}/edit", {"version": "1", "certificate_number": "C-1", "certificate_status": "Issued"})
+    assert stored(con, pid)["certificate_number"] == "C-1" and in_list(m, "closed") and not in_list(m, "to_update")
+    m.post(f"/projects/{pid}/edit", {"version": "2", "client_name": "ACME 2"})
+    assert in_list(m, "to_update") and not in_list(m, "closed")
+    add(project_name="Q", client_name="D")
+    counts = model.upload_counts(con, date.today())
+    assert sum(counts[k] for k in ("to_register", "to_update", "at_cert", "closed")) == counts[""] == 2      # the tiles add up
+
+
+def test_a_new_project_is_planned_or_started(browser, con):
+    m = browser("mona")
+    new = {"project_name": "P", "client_name": "C"}
+    r = m.post("/projects/new", {**new, "audit_progress": ""})
+    assert r.status_code == 400 and "planned or has started" in text(r) and m.post("/projects/new", new).status_code == 400
+    r = m.post("/projects/new", {**new, "audit_progress": "Audit Started"}, follow=True)
+    assert r.status_code == 200 and "start date is not filled in" in text(r)
+
+
+def test_who_registers_is_told_so(browser, add):
+    pid = add()
+    mine, others = text(browser("rita").get(f"/projects/{pid}")), [text(browser(u).get(f"/projects/{pid}")) for u in ("mona", "vik")]
+    assert "is given. Register it now, then enter the number CERT issues" in mine
+    assert all("enter the number CERT issues" not in p and "The auditor registers it" in p for p in others)
+
+
 def test_only_staff_who_manage_may_record_an_upload(browser, add, uid):
     pid = add(testers=[uid["tara"]])
     for name in ("tara", "vik"):
@@ -456,7 +484,7 @@ def test_text_that_does_not_fit_the_boxes_stays_editable(browser, add, values, b
     (rows((1, "A", "", "", ""), (1, "B", "", "", "")), "Version 1 is there twice"), (rows(("x", "A", "", "", "")), "needs a number"),
     (rows((1, "A", "2026-02-31", "", "")), "a date that does not exist")])
 def test_mistakes_in_the_boxes_are_explained(browser, con, bad, msg):
-    r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "remarks": "keep me", **bad})
+    r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "audit_progress": "Audit Started", "remarks": "keep me", **bad})
     assert r.status_code == 400 and msg in text(r) and "keep me" in text(r)
     assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
 
@@ -516,7 +544,7 @@ def test_managers_do_not_enter_the_ambak_number(browser, add, con):
     assert m.post(f"/projects/{pid}/cert", {"version": "1", "number": "X"}).status_code == 403
     assert m.post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "X"}).status_code == 403
     assert m.post(f"/projects/{pid}/edit", {"version": "1", "ambak_status": "Finalized"}).status_code == 403     # would clear the marks
-    assert m.post("/projects/new", {"project_name": "P", "client_name": "C", "ambak_audit_number": "X"}).status_code == 400
+    assert m.post("/projects/new", {"project_name": "P", "client_name": "C", "audit_progress": "Audit Started", "ambak_audit_number": "X"}).status_code == 400
     page = m.post("/import", {"cells": "Mirox Project Name\tClient Name\tAMBAK Audit Number\nA\tB\tX9"}).location
     assert "You cannot bring in AMBAK Audit Number" in text(m.get(page))
     m.post(page)
@@ -532,8 +560,8 @@ def test_a_new_project_is_not_asked_for_what_cert_issues(browser, con):
         page = text(b.get("/projects/new"))
         assert not re.search(r'name="(ambak_audit_number|ambak_status|certificate_number|certificate_status)"', page)
         for key in ("ambak_audit_number", "ambak_status", "certificate_number", "certificate_status"):
-            assert b.post("/projects/new", {"project_name": "P", "client_name": "C", key: "Added"}).status_code == 400
-    assert browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C"}).status_code == 302
+            assert b.post("/projects/new", {"project_name": "P", "client_name": "C", "audit_progress": "Audit Started", key: "Added"}).status_code == 400
+    assert browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "audit_progress": "Audit Started"}).status_code == 302
     assert stored(con, 1)["ambak_status"] == "Not Included"
 
 
@@ -572,7 +600,7 @@ def test_finished_projects_are_closed_with_their_final_scope(browser, add, con):
 def test_po_number_and_project_code_can_be_marked_not_assigned(browser, add, con):
     r = browser("rita")
     for name in ("P1", "P2"):
-        got = r.post("/projects/new", {"project_name": name, "client_name": "C", "po_number_shown": "1", "po_number_none": "1", "po_number": "typed",
+        got = r.post("/projects/new", {"project_name": name, "client_name": "C", "audit_progress": "Audit Started", "po_number_shown": "1", "po_number_none": "1", "po_number": "typed",
                                        "project_code_shown": "1", "project_code_none": "1"})
         assert got.status_code == 302 and "also used" not in text(r.get(got.location))
     assert [(d["po_number"], d["project_code"]) for d in (stored(con, 1), stored(con, 2))] == [("Not assigned", "Not assigned")] * 2
@@ -754,7 +782,7 @@ def test_a_crash_shows_a_reference_and_saves_nothing(browser, app, monkeypatch, 
     def boom(*a, **k):
         raise RuntimeError("secret internals")
     monkeypatch.setattr(app.config["MODEL"], "_index", boom)
-    r = m.post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal"})
+    r = m.post("/projects/new", {"project_name": "P", "client_name": "C", "audit_progress": "Audit Started", "stage": "Proposal"})
     assert r.status_code == 500 and "reference" in text(r) and "secret internals" not in text(r)
     assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
     assert con.execute("SELECT outcome FROM activity ORDER BY id DESC LIMIT 1").fetchone()[0] == "error"
