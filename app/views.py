@@ -479,6 +479,8 @@ def calendar():
             e |= {"kind": "register", "label": "Register with CERT"}
         e["late"] = e["date"] < today.isoformat() and (e["kind"] == "register" or e["kind"] == "due_date" and e["stage"] not in M().done)
         days.setdefault(e["date"], []).append(e)
+    for events in days.values():
+        events.sort(key=lambda e: e["kind"] != "register")
     first = date(year, month, 1)
     return render_template("calendar.html", weeks=weeks, days=days, first=first, mine=mine,
                            prev=(first - timedelta(days=1)).strftime("%Y-%m"), next=(first + timedelta(days=32)).strftime("%Y-%m"))

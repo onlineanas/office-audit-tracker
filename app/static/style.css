@@ -292,8 +292,8 @@ legend { position: absolute; top: 1rem; left: 1.25rem; padding: 0; font-weight: 
 .entry thead { background: #eef2ef; }
 .entry thead tr:last-child td { padding-bottom: .5rem; }
 .entry input:not([type=hidden]) { width: 100%; min-width: 9.5rem; }
-.entry input[name=v_auditors] { min-width: 15rem; }
-.entry .no { min-width: 0; width: 3.6rem; }
+.entry input[name=v_auditors] { min-width: 12rem; }
+.entry input.no { min-width: 0 !important; width: 3.6rem; }
 .savebar { display: flex; gap: 1rem; align-items: center; position: sticky; bottom: 0; z-index: 4; background: var(--ground); padding: .8rem 0; border-top: 1px solid var(--line); }
 form.savebar { position: static; border: 0; }
 .filters { display: flex; flex-wrap: wrap; gap: .6rem .9rem; align-items: end; margin: 1rem 0; }
