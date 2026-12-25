@@ -1,6 +1,6 @@
 """Checks a fresh installation from the outside, as a browser would. Needs only Python.
 
-    python installers/smoke_test.py https://localhost:8443 ONE-TIME-PASSWORD
+    python installers/check_install.py https://localhost:8443 ONE-TIME-PASSWORD
 """
 import http.cookiejar
 import io

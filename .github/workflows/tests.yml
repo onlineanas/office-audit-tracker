@@ -16,18 +16,18 @@ jobs:
           - {os: ubuntu-22.04, python: "3.10"}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: {python-version: "${{ matrix.python }}"}
       - run: |
           pip install --only-binary=:all: --require-hashes -r requirements.txt
-      - run: pip install pytest
-      - run: python -m pytest -q -s
+      - run: pip install pytest pytest-xdist
+      - run: python -m pytest -q -s -n auto
 
   windows-installer:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File installers\windows\install.ps1 -Unattended
@@ -35,7 +35,7 @@ jobs:
         shell: powershell
         run: |
           $pw = (Select-String 'Password: (.+)' "$env:ProgramData\AuditTracker\FIRST-LOGIN.txt").Matches[0].Groups[1].Value
-          & "$env:ProgramFiles\AuditTracker\runtime\python.exe" installers\smoke_test.py https://localhost:8443 $pw
+          & "$env:ProgramFiles\AuditTracker\runtime\python.exe" installers\check_install.py https://localhost:8443 $pw
           if ($LASTEXITCODE) { exit 1 }
           # Windows itself trusts the certificate, so the browser shows no warning on this PC
           Invoke-WebRequest "https://$($env:COMPUTERNAME.ToLower()):8443/healthz" -UseBasicParsing | Select-Object StatusCode
@@ -75,10 +75,10 @@ jobs:
       matrix: {os: [ubuntu-22.04, ubuntu-24.04]}
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo bash installers/linux/install.sh
       - run: |
-          python3 installers/smoke_test.py https://localhost:8443 "$(sudo sed -n 's/^Password: //p' /var/lib/audit-tracker/FIRST-LOGIN.txt)"
+          python3 installers/check_install.py https://localhost:8443 "$(sudo sed -n 's/^Password: //p' /var/lib/audit-tracker/FIRST-LOGIN.txt)"
       - name: Comes back after a crash
         run: |
           sudo systemctl kill -s KILL audit-tracker; sleep 8
@@ -96,10 +96,10 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: docker compose up -d --build --wait
       - run: |
-          python3 installers/smoke_test.py https://localhost:8443 "$(docker compose exec -T tracker sed -n 's/^Password: //p' /data/FIRST-LOGIN.txt)"
+          python3 installers/check_install.py https://localhost:8443 "$(docker compose exec -T tracker sed -n 's/^Password: //p' /data/FIRST-LOGIN.txt)"
       - name: Data survives a rebuild
         run: |
           docker compose down && docker compose up -d --wait
