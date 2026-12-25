@@ -98,6 +98,9 @@ def init(folder: Path) -> None:
     try:
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(SCHEMA)
+        if "temp_until" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:     # added in 1.1.0
+            con.execute("ALTER TABLE users ADD COLUMN temp_until REAL")
+        con.execute("DELETE FROM imports WHERE created_at < strftime('%s','now') - 86400")
         con.execute("INSERT OR IGNORE INTO meta VALUES('secret', ?)", (secrets.token_hex(32),))
     finally:
         con.close()

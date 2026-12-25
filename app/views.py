@@ -13,8 +13,9 @@ from flask import Blueprint, abort, current_app, flash, g, redirect, render_temp
 
 from . import auth, backup, excel
 from .auth import is_admin, is_manager, role_required
-from .db import meta, now, tx
-from .projects import Conflict, mark_seen, tester_names
+from .config import save_config
+from .db import meta, now, set_meta, tx
+from .projects import Conflict, Duplicate, clean_text, mark_seen, tester_names
 
 bp = Blueprint("main", __name__)
 OPEN = {"main.login", "main.healthz", "main.certificate", "static"}
@@ -77,11 +78,24 @@ def login():
         error = ("Too many wrong attempts. Wait 5 minutes and try again." if locked
                  else "That username and password do not match.")
         return render_template("login.html", error=error, username=name, next=request.form.get("next", "")), 429 if locked else 401
-    resp = redirect(auth.safe_next(request.form.get("next")))
-    auth.set_cookie(resp, auth.cookie_name(), auth.start_session(g.db, user["id"]))
     g.log_user = user["username"]
+    if user["must_change"] and user["temp_until"] and user["temp_until"] < time.time():
+        log_event("Sign-in failed", "The one-time password has expired", "failed")
+        return render_template("login.html", username=name, error="This one-time password has expired. Ask your admin for a new one."), 401
+    resp = redirect(auth.safe_next(request.form.get("next")))
+    failed = failures_since_last_sign_in(user["username"])
+    auth.set_cookie(resp, auth.cookie_name(), auth.start_session(g.db, user["id"]))
     log_event("Signed in")
+    if failed:
+        flash(f"{failed} failed sign-in{'s' if failed > 1 else ''} on your account since you were last here. "
+              "If that was not you, tell your admin.", "note-plain")
     return resp
+
+
+def failures_since_last_sign_in(username):
+    last = g.db.execute("SELECT MAX(id) FROM activity WHERE user_name=? AND event='Signed in'", (username,)).fetchone()[0]
+    return g.db.execute("SELECT COUNT(*) FROM activity WHERE id>? AND user_name=? AND event IN ('Sign-in failed','Sign-in blocked')",
+                        (last or 0, username)).fetchone()[0]
 
 
 @bp.post("/logout")
@@ -160,7 +174,18 @@ def projects():
                            views=views, counts=counts, stages=M().stage_counts(g.db, g.user, args, today), people=people(False),
                            recent=recent, wide=args.get("cols") == "all", per_page=PAGE,
                            any_projects=total or g.db.execute("SELECT 1 FROM projects WHERE archived=0").fetchone(),
-                           sheet=[f for f in M().fields if f["key"] != "project_name"])
+                           sheet=[f for f in M().fields if f["key"] != "project_name"], steps=first_steps())
+
+
+def first_steps():
+    """What an admin still has to do on a new tracker. Empty when all is done."""
+    if not is_admin():
+        return []
+    steps = [("Add the people who will use it", url_for("main.users"), g.db.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 1),
+             ("Bring in your Excel tracker", url_for("main.import_start"), bool(g.db.execute("SELECT 1 FROM projects").fetchone())),
+             ("Keep a backup away from this PC", url_for("main.system"),
+              bool(current_app.config["CFG"]["backup_second_folder"] or meta(g.db, "backup_downloaded")))]
+    return [] if all(done for _, _, done in steps) else steps
 
 
 LIST_ARGS = {"q", "stage", "tester", "view", "sort", "dir", "page", "cols"}
@@ -230,7 +255,7 @@ def new_project():
     return redirect(url_for("main.project", pid=pid))
 
 
-@bp.get("/projects/<int:pid>")
+@bp.get("/projects/<int(max=2147483647):pid>")
 def project(pid):
     p = get_project(pid)
     seen = g.db.execute("SELECT change_id FROM seen WHERE user_id=? AND project_id=?", (g.user["id"], pid)).fetchone()
@@ -254,7 +279,7 @@ def project(pid):
     return render_template("project.html", p=p, history=history, fresh=fresh, allowed=editable(p), notes=M().notes(p["data"]))
 
 
-@bp.route("/projects/<int:pid>/edit", methods=["GET", "POST"])
+@bp.route("/projects/<int(max=2147483647):pid>/edit", methods=["GET", "POST"])
 def edit_project(pid):
     p = get_project(pid)
     allowed = editable(p)
@@ -285,20 +310,21 @@ def edit_project(pid):
         ids = sorted(set(ids) | (p["tester_ids"] - {u["id"] for u in people()}))
         if not ok:
             errors["testers"] = "One of the chosen testers is no longer available."
-    dup = None if errors else M().duplicate_of(g.db, values, pid)
-    if dup:
-        errors[dup[0]] = f"Project {dup[1]} already has this number."
     entered = {**current, **request.form.to_dict(), "tester_ids": set(ids) if ids is not None else p["tester_ids"]}
-    if errors:
-        log_event("Project not saved", f"#{pid} " + "; ".join(M().label(k) for k in errors), "failed")
-        return form_page(p, entered, errors, 400)
+    changed = []
     try:
-        changed = M().update(g.db, g.user, pid, int(request.form["version"]), values, ids)
+        if not errors:
+            changed = M().update(g.db, g.user, pid, int(request.form["version"]), values, ids)
+    except Duplicate as d:
+        errors[d.key] = f"Project {d.pid} already has this number."
     except Conflict as c:
         log_event("Edit clash", f"#{pid} with {c.who}", "failed")
         return form_page(p, {**entered, "version": c.version}, {}, 409, theirs=c.theirs, message=(
             f"{c.who} changed the same details while you were editing. Their values are shown below yours. "
             "Correct yours if needed, then save again."))
+    if errors:
+        log_event("Project not saved", f"#{pid} " + "; ".join(M().label(k) for k in errors), "failed")
+        return form_page(p, entered, errors, 400)
     log_event("Edited project", f"#{pid}: {', '.join(changed)}" if changed else f"#{pid}: nothing changed")
     flash("Saved." if changed else "Nothing was changed.")
     for n in M().notes({**p["data"], **values}):
@@ -306,7 +332,7 @@ def edit_project(pid):
     return redirect(url_for("main.project", pid=pid))
 
 
-@bp.post("/projects/<int:pid>/stage")
+@bp.post("/projects/<int(max=2147483647):pid>/stage")
 def set_stage(pid):
     p = get_project(pid)
     if "stage" not in editable(p):
@@ -321,7 +347,7 @@ def set_stage(pid):
     return redirect(url_for("main.project", pid=pid))
 
 
-@bp.post("/projects/<int:pid>/<any(archive,restore):action>")
+@bp.post("/projects/<int(max=2147483647):pid>/<any(archive,restore):action>")
 @role_required("admin")
 def archive(pid, action):
     get_project(pid)
@@ -502,7 +528,7 @@ def activity_export():
 def users():
     error, shown = None, None
     if request.method == "POST":
-        name, full = request.form.get("username", "").strip(), " ".join(request.form.get("full_name", "").split())
+        name, full = request.form.get("username", "").strip(), " ".join(clean_text(request.form.get("full_name", "")).split())
         role = request.form.get("role", "")
         if not re.fullmatch(r"[A-Za-z0-9._-]{3,40}", name):
             error = "Username: 3 to 40 letters, numbers, dots, dashes or underscores."
@@ -530,7 +556,7 @@ def users_page(error=None, shown=None):
     return render_template("users.html", rows=rows, error=error, shown=shown, help=auth.ROLE_HELP, form=request.form), 400 if error else 200
 
 
-@bp.post("/users/<int:uid>/<any(save,reset):action>")
+@bp.post("/users/<int(max=2147483647):uid>/<any(save,reset):action>")
 @role_required("admin")
 def user_action(uid, action):
     u = g.db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
@@ -546,7 +572,7 @@ def user_action(uid, action):
         log_event("Reset password", u["username"])
         return users_page(shown=(u["username"], pw))
     role, active = request.form.get("role", ""), request.form.get("active") == "1"
-    full = " ".join(request.form.get("full_name", "").split())
+    full = " ".join(clean_text(request.form.get("full_name", "")).split())
     if role not in auth.ROLES or not 1 <= len(full) <= 80:
         return users_page("Enter a name and choose a role.")
     with tx(g.db):
@@ -579,8 +605,8 @@ MAX_CUSTOM = 40
 
 def field_form(ftype):
     """(label, options, error)"""
-    label = " ".join(request.form.get("label", "").split())
-    options = list(dict.fromkeys(o.strip() for o in request.form.get("options", "").splitlines() if o.strip()))
+    label = " ".join(clean_text(request.form.get("label", "")).split())
+    options = list(dict.fromkeys(o.strip() for o in clean_text(request.form.get("options", "")).splitlines() if o.strip()))
     if not 1 <= len(label) <= 60 or not excel.norm(label):
         return label, options, "Give the field a name of up to 60 characters."
     if ftype == "choice" and not (2 <= len(options) <= 50 and all(len(o) <= 100 for o in options)):
@@ -626,7 +652,7 @@ def fields_page(error=None):
     return render_template("fields.html", rows=rows, types=CUSTOM_TYPES, error=error, form=request.form), 400 if error else 200
 
 
-@bp.post("/fields/<int:fid>/<any(save,hide,show):action>")
+@bp.post("/fields/<int(max=2147483647):fid>/<any(save,hide,show):action>")
 @role_required("admin")
 def field_action(fid, action):
     r = g.db.execute("SELECT * FROM custom_fields WHERE id=?", (fid,)).fetchone()
@@ -660,14 +686,18 @@ def field_action(fid, action):
 @bp.get("/system")
 @role_required("admin")
 def system():
+    return system_page()
+
+
+def system_page(error=None):
     from .server import certificate_info
     folder = current_app.config["FOLDER"]
     files = sorted((folder / "backups").glob("tracker-*.db"), reverse=True)
-    return render_template("system.html", files=[(f.name, f.stat().st_size, f.stat().st_mtime) for f in files[:10]],
+    return render_template("system.html", error=error, form=request.form, files=[(f.name, f.stat().st_size, f.stat().st_mtime) for f in files[:10]],
                            folder=folder, last=meta(g.db, "last_backup"), problem=meta(g.db, "backup_problem"),
                            cfg=current_app.config["CFG"], cert=certificate_info(folder), when=datetime.fromtimestamp,
                            stats=g.db.execute("SELECT (SELECT COUNT(*) FROM projects) p,(SELECT COUNT(*) FROM users WHERE active=1) u,"
-                                              "(SELECT COUNT(*) FROM activity) a").fetchone())
+                                              "(SELECT COUNT(*) FROM activity) a").fetchone()), 400 if error else 200
 
 
 @bp.post("/system/backup")
@@ -676,6 +706,43 @@ def backup_now():
     path = backup.backup(current_app.config["FOLDER"], current_app.config["CFG"])
     log_event("Backed up", path.name)
     flash(f"Backup saved: {path.name}")
+    return redirect(url_for("main.system"))
+
+
+@bp.post("/system/download")
+@role_required("admin")
+def backup_download():
+    path = backup.backup(current_app.config["FOLDER"], current_app.config["CFG"])
+    set_meta(g.db, "backup_downloaded", now())
+    log_event("Downloaded a backup", path.name)
+    return send_file(path, mimetype="application/octet-stream", as_attachment=True, download_name=path.name)
+
+
+@bp.post("/system/settings")
+@role_required("admin")
+def backup_settings():
+    cfg, folder = current_app.config["CFG"], current_app.config["FOLDER"]
+    when, second = request.form.get("backup_time", ""), clean_text(request.form.get("backup_second_folder", "")).strip()
+    error = None
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", when):
+        error = "Choose a time."
+    elif second:
+        path = Path(second)
+        if len(second) > 250 or not path.is_absolute():
+            error = "Write the whole folder path, for example E:\\TrackerBackups."
+        elif path.resolve().is_relative_to(folder):
+            error = "Choose a folder outside the tracker's own data folder, best on another drive."
+        else:
+            error = backup.try_folder(path)
+    if error:
+        log_event("Backup settings not saved", error, "failed")
+        return system_page(error)
+    changed = {"backup_time": when, "backup_second_folder": second}
+    save_config(folder, changed)
+    cfg.update(changed)
+    path = backup.backup(folder, cfg)
+    log_event("Changed backup settings", f"Daily at {when}, second folder: {second or 'none'}")
+    flash(f"Saved, and a backup was made: {path.name}")
     return redirect(url_for("main.system"))
 
 

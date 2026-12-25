@@ -83,6 +83,20 @@ def backup(folder: Path, cfg: dict) -> Path:
     return target
 
 
+def try_folder(path: Path):
+    """None if backups can be written there, otherwise what is wrong in plain words."""
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / "tracker-write-test.tmp"
+        probe.write_bytes(b"ok")
+        probe.unlink()
+    except PermissionError:
+        return f"The tracker is not allowed to write to {path}. The README shows how to give it access."
+    except OSError as exc:
+        return f"{path} cannot be used: {exc.strerror or 'not found'}."
+    return None
+
+
 def _trim(place: Path, keep: int):
     for old in sorted(place.glob("tracker-*.db"))[:-keep]:
         old.unlink(missing_ok=True)

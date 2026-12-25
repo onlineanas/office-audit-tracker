@@ -40,7 +40,7 @@
 <main id="main" class="{% block width %}{% endblock %}">
   <div role="status">
   {% for kind, text in get_flashed_messages(with_categories=true) %}
-  <p class="flash {{ kind }}">{% if kind == 'note' %}Please check: {% endif %}{{ text }}</p>
+  <p class="flash {{ 'note' if kind == 'note-plain' else kind }}">{% if kind == 'note' %}Please check: {% endif %}{{ text }}</p>
   {% endfor %}
   </div>
   {% block body %}{% endblock %}

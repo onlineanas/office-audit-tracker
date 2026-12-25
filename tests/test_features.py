@@ -104,6 +104,29 @@ def test_two_people_editing_the_same_field_are_told(browser, add, con):
     assert b.post(f"/projects/{pid}/edit", {"version": v, "remarks": "boss's"}).status_code == 302
 
 
+def test_audit_number_stays_unique_when_editing(browser, add):
+    add(ambak_audit_number="AUD1")
+    pid = add(ambak_audit_number="AUD2")
+    r = browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "AUD1", "remarks": "keep me"})
+    assert r.status_code == 400 and "already has this number" in text(r) and "keep me" in text(r)
+
+
+@pytest.mark.parametrize("value", ["தமிழ் മലയാളം हिन्दी", "O'Brien & Sons <Ltd>", "a" * 300, "  spaces around  ", "x\u200by"])
+def test_unusual_but_valid_text_is_kept(browser, con, value):
+    m = browser("mona")
+    assert m.post("/projects/new", {"project_name": value, "client_name": "C", "stage": "Proposal"}).status_code == 302
+    assert con.execute("SELECT json_extract(data,'$.project_name') FROM projects").fetchone()[0] == value.strip()
+    assert m.get("/export").status_code == 200
+
+
+def test_every_date_field_refuses_nonsense(browser, app):
+    m = browser("mona")
+    for f in (f for f in app.config["MODEL"].fields if f["type"] == "date"):
+        for bad in ("2026-02-30", "00-00-0000", "1/1", "99999999", "2026-13-01", "1889-01-01", "<b>"):
+            r = m.post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal", f["key"]: bad})
+            assert r.status_code == 400 and "is not a date" in text(r), (f["key"], bad)
+
+
 # ---------- FR3 search ----------
 def test_search_finds_only_matches(browser, add, uid):
     add(project_name="ALPHA/WEB", project_code="C-100", entry_date="2026-08-12")
@@ -295,7 +318,8 @@ def test_added_fields_survive_a_restart(browser, folder):
 def test_error_pages_are_friendly(browser, add):
     b = browser("boss")
     assert b.get("/projects/999").status_code == 404 and b.get("/nope").status_code == 404
-    assert b.get("/projects/99999999999999999999999").status_code in (404, 500)
+    for url in ("/projects/99999999999999999999999", "/projects/-1", "/projects/0", "/projects/1.5"):
+        assert b.get(url).status_code == 404
     assert b.post("/projects/1/stage", {"stage": "X"}).status_code == 404
     pid = add()
     assert b.post(f"/projects/{pid}/stage", {"stage": "X"}).status_code == 400

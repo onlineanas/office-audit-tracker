@@ -2,11 +2,21 @@
 {% block title %}System{% endblock %}
 {% block body %}
 <h1>System</h1>
+{% if error %}<p class="flash error" role="alert">{{ error }}</p>{% endif %}
 {% if problem %}<p class="flash error" role="alert">{{ problem }}</p>{% endif %}
 <section><h2>Backups</h2>
   <p>Last backup: {{ last|local or 'none yet' }}. One is made at every start and daily at {{ cfg.backup_time }}. The newest {{ cfg.backup_keep }} are kept.</p>
-  {% if not cfg.backup_second_folder %}<p class="flash note">Backups are only on this computer. If its disk fails, they are lost too. Set backup_second_folder in config.json to another drive; the README shows how.</p>{% else %}<p>Second copy: {{ cfg.backup_second_folder }}</p>{% endif %}
-  <form method="post" action="{{ url_for('main.backup_now') }}">{{ m.token() }}<button class="main">Back up now</button></form>
+  {% if cfg.backup_second_folder %}<p>Every backup is also copied to {{ cfg.backup_second_folder }}.</p>
+  {% else %}<p class="flash note">Backups are only on this PC, so they are lost if its disk fails. Set a second folder below, or download one now and then.</p>{% endif %}
+  <div class="row">
+    <form method="post" action="{{ url_for('main.backup_download') }}">{{ m.token() }}<button class="main" data-again>Download a backup</button></form>
+    <form method="post" action="{{ url_for('main.backup_now') }}">{{ m.token() }}<button>Back up on this PC now</button></form>
+  </div>
+  <p class="quiet">A backup holds all client data. Keep it somewhere locked.</p>
+  <form method="post" action="{{ url_for('main.backup_settings') }}" class="filters">{{ m.token() }}
+    <label>Second folder, best on another drive<input name="backup_second_folder" size="34" maxlength="250" value="{{ form.backup_second_folder if error else cfg.backup_second_folder }}" placeholder="Example: E:\TrackerBackups"></label>
+    <label>Daily at<input type="time" name="backup_time" value="{{ form.backup_time if error else cfg.backup_time }}" required></label>
+    <button>Save and test</button></form>
   {% if files %}<div class="scroll"><table class="list"><thead><tr><th scope="col">File</th><th scope="col">Made</th><th scope="col">Size</th></tr></thead><tbody>{% for n, size, t in files %}<tr><td>{{ n }}</td><td>{{ when(t).strftime('%d %b %Y, %H:%M') }}</td><td>{{ '%.1f'|format(size / 1048576) }} MB</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 </section>
 <section><h2>Secure connection</h2>

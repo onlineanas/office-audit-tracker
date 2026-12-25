@@ -62,6 +62,26 @@ def test_password_reset_from_the_command_line(folder, app, browser):
     assert browser().login("boss", out.stdout.strip().rsplit(" ", 1)[1]).status_code == 302
 
 
+def test_backup_settings_from_the_screen(browser, folder, app):
+    boss, usb = browser("boss"), folder.parent / (folder.name + "-usb")
+    assert "Keep a backup away" in text(boss.get("/projects"))
+    for bad in ({"backup_time": "25:00"}, {"backup_time": "09:00", "backup_second_folder": "relative/path"},
+                {"backup_time": "09:00", "backup_second_folder": str(folder / "inside")}):
+        assert boss.post("/system/settings", bad).status_code == 400
+    assert boss.post("/system/settings", {"backup_time": "09:30", "backup_second_folder": str(usb)}).status_code == 302
+    assert len(list(usb.glob("tracker-*.db"))) == 1 and not list(usb.glob("*.tmp"))
+    cfg = load_config(folder)       # still there after a restart
+    assert (cfg["backup_time"], cfg["backup_second_folder"], cfg["port"]) == ("09:30", str(usb), 8443)
+
+
+def test_data_from_version_1_0_is_upgraded(folder, app, browser):
+    con = db.connect(folder)
+    con.execute("ALTER TABLE users DROP COLUMN temp_until")
+    con.close()
+    db.init(folder)
+    assert browser("vik").get("/projects").status_code == 200
+
+
 def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

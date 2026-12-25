@@ -12,6 +12,8 @@ import openpyxl
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
+from .projects import clean_text
+
 
 MAX_ROWS, MAX_COLS, MAX_UNPACKED = 10_000, 100, 150 * 1024 * 1024
 
@@ -47,7 +49,7 @@ def find_header(rows, model):
 # ---------- export ----------
 def _put(cell, value):
     """Write text as text. A value starting with = must never become a live formula."""
-    cell.value = value
+    cell.value = value = clean_text(value) if isinstance(value, str) else value
     if isinstance(value, str):
         cell.data_type = "s"
         if value[:1] in "=+-@\t\r":

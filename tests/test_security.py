@@ -13,7 +13,7 @@ STAFF = ["/import", "/projects/new"]
 ALL = ["/projects", "/calendar", "/export", "/projects/1", "/password"]
 POSTS = {"/projects/new": "manager", "/import": "manager", "/import/abc": "manager", "/projects/1/archive": "admin", "/projects/1/restore": "admin",
          "/users": "admin", "/users/1/save": "admin", "/users/1/reset": "admin", "/fields": "admin", "/fields/1/save": "admin",
-         "/fields/1/hide": "admin", "/system/backup": "admin"}
+         "/fields/1/hide": "admin", "/system/backup": "admin", "/system/download": "admin", "/system/settings": "admin"}
 
 
 # ---------- access ----------
@@ -47,6 +47,29 @@ def test_roles_are_enforced_on_the_server(browser, add, name):
     for url, need in POSTS.items():
         if need == "admin" or name != "mona":
             assert b.post(url, {"username": "x", "role": "admin"}, token=token).status_code == 403, url
+
+
+@pytest.mark.parametrize("name,own,other", [("boss", 302, 302), ("mona", 302, 302), ("tara", 302, 403), ("vik", 403, 403)])
+def test_who_may_change_a_project(browser, add, uid, con, name, own, other):
+    """The whole permission table of section 3, for a project assigned to tara and one that is not."""
+    b = browser(name)
+    for expected, pid in ((own, add(testers=[uid["tara"]])), (other, add())):
+        opened = b.get(f"/projects/{pid}/edit").status_code
+        assert opened == (200 if expected == 302 else 403)
+        assert b.post(f"/projects/{pid}/stage", {"stage": "Testing"}).status_code == expected
+        assert b.post(f"/projects/{pid}/edit", {"version": "2", "remarks": "changed"}).status_code == expected
+        row = con.execute("SELECT stage,data FROM projects WHERE id=?", (pid,)).fetchone()
+        assert (row["stage"] == "Testing" and "changed" in row["data"]) == (expected == 302)
+        assert b.get(f"/projects/{pid}").status_code == b.get("/export").status_code == 200
+
+
+def test_unknown_role_or_field_cannot_be_slipped_in(browser, add, con):
+    """Extra form fields are ignored or refused, never stored."""
+    pid = add()
+    m = browser("mona")
+    m.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "x", "archived": "1", "created_by": "1", "id": "99", "nonsense": "1"})
+    row = con.execute("SELECT * FROM projects").fetchone()
+    assert row["archived"] == 0 and row["id"] == pid and "nonsense" not in row["data"]
 
 
 def test_role_change_applies_at_once(browser, uid):
@@ -108,6 +131,23 @@ def test_passwords_are_hashed_and_never_logged(browser, con, folder):
     assert all(r[0].startswith("scrypt:") for r in con.execute("SELECT password_hash FROM users"))
     dump = "\n".join(con.iterdump()) + "".join(p.read_text() for p in (folder / "logs").iterdir())
     assert "Typed-Secret-1" not in dump and PW not in dump
+
+
+def test_one_time_passwords_expire(browser, con, monkeypatch):
+    page = text(browser("boss").post("/users", {"username": "late", "full_name": "Late", "role": "viewer"}))
+    pw = re.search(r"<code>(.+?)</code>", page)[1]
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 8 * 86400)
+    r = browser().login("late", pw)
+    assert r.status_code == 401 and "has expired" in text(r)
+
+
+def test_user_is_told_about_failed_sign_ins(browser):
+    browser("vik")
+    browser().login("vik", "wrong-password")
+    b = browser("vik")
+    assert "1 failed sign-in on your account" in text(b.get("/projects"))
+    assert "failed sign-in" not in text(browser("vik").get("/projects"))
 
 
 # ---------- injection ----------
@@ -249,6 +289,21 @@ def test_activity_shows_who_from_where_and_with_what(browser, con):
     assert "192.168.1.44" in page and "Not allowed" in page and "water" not in page
     assert "water" in text(browser("boss").get("/activity?user=vik&show=all"))
     assert browser("boss").get("/activity/export").status_code == 200
+
+
+def test_control_characters_cannot_break_the_log(browser, folder):
+    """Anyone can request an address with odd characters. The admin must still be able to export the log."""
+    browser().get("/x%0b%01%0d%0a2026-01-01 INFO forged")
+    browser().login("a\x0bb", "x")
+    browser("vik").get("/projects?q=%0b%00%1f")
+    assert browser("boss").get("/activity/export?show=all").status_code == 200
+    assert not any(line.startswith("2026-01-01 INFO forged") for line in (folder / "logs" / "app.log").read_text().splitlines())
+
+
+def test_backup_download_is_admin_only_and_logged(browser, con):
+    r = browser("boss").post("/system/download")
+    assert r.status_code == 200 and r.data.startswith(b"SQLite format 3")
+    assert con.execute("SELECT COUNT(*) FROM activity WHERE event='Downloaded a backup' AND user_name='boss'").fetchone()[0] == 1
 
 
 def test_forwarded_header_cannot_fake_the_address(app, con):

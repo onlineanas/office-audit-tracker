@@ -23,6 +23,8 @@ def main():
     sub.add_parser("new-certificate", help="make a new HTTPS certificate, for example after the PC's name or IP changed")
     sub.add_parser("demo", help="fill an empty tracker with made-up projects")
     a = ap.parse_args()
+    if os.name == "posix":
+        os.umask(0o077)      # files with client data are for this account only
     if a.data:
         os.environ["AUDIT_TRACKER_DATA"] = a.data
     folder = data_dir()

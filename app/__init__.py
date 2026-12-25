@@ -156,7 +156,7 @@ def create_app(folder: Path | None = None) -> Flask:
     @app.errorhandler(Exception)
     def crash(e):
         ref = datetime.now().strftime("%H%M%S")
-        log.exception("Error %s on %s %s", ref, request.method, request.path)
+        log.exception("Error %s on %r %r", ref, request.method, request.path)
         if "db" in g and g.db.in_transaction:
             g.db.execute("ROLLBACK")
         g.detail = f"{type(e).__name__}, reference {ref}"
@@ -172,7 +172,7 @@ def first_run(con, folder, log):
     """Create the first admin with a random one-time password."""
     if con.execute("SELECT 1 FROM users").fetchone():
         return
-    _, password = auth.create_user(con, "admin", "Administrator", "admin")
+    _, password = auth.create_user(con, "admin", "Administrator", "admin", expires=False)
     path = folder / "FIRST-LOGIN.txt"
     path.touch(mode=0o600)
     path.write_text(f"Username: admin\nPassword: {password}\n\nYou choose your own password when you first sign in. "

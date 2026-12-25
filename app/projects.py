@@ -18,6 +18,18 @@ class Conflict(Exception):
         self.theirs, self.version, self.who = theirs, version, who
 
 
+class Duplicate(Exception):
+    """Another project already uses a value that has to be unique."""
+    def __init__(self, key, pid):
+        super().__init__("duplicate")
+        self.key, self.pid = key, pid
+
+
+def clean_text(value):
+    """Drop characters that no one can type and that Excel refuses."""
+    return _CONTROL.sub("", str(value))
+
+
 class Model:
     def __init__(self, stages, fields):
         self.stages, self.base = stages, fields
@@ -68,7 +80,7 @@ class Model:
             d = parse_date(raw)
             return (d.isoformat(), None) if d else \
                 ("", f"“{str(raw)[:40]}” is not a date. Use day-month-year, like 14-07-2026.")
-        text = _CONTROL.sub("", str(raw if raw is not None else "").replace("\r\n", "\n").replace("\r", "\n")).strip()
+        text = clean_text(raw if raw is not None else "").replace("\r\n", "\n").replace("\r", "\n").strip()
         if f["type"] in ("text", "suggest", "choice"):
             text = re.sub(r"\s*\n\s*", " ", text)
         if len(text) > LIMITS[f["type"]]:
@@ -202,6 +214,9 @@ class Model:
             changed = [k for k, v in new.items() if (v or "") != (old.get(k) or "")]
             if not changed:
                 return []
+            dup = self.duplicate_of(con, {k: new[k] for k in changed}, pid)
+            if dup:
+                raise Duplicate(*dup)
             t, version = now(), p["version"] + 1
             data = {k: v for k, v in {**json.loads(p["data"]), **{k: new[k] for k in changed}}.items()
                     if v and k not in ("stage", "testers")}

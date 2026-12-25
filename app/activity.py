@@ -6,6 +6,7 @@ from urllib.parse import parse_qsl, urlencode
 from flask import current_app, g, request
 
 from .db import now
+from .projects import clean_text
 
 SKIP = ("/static/", "/healthz")
 DEVICE_COOKIE = "device_id"
@@ -50,16 +51,17 @@ def record(resp):
     event = g.get("event") or {
         403: "Not allowed", 404: "Page not found", 405: "Not allowed", 413: "Upload too large"}.get(status) or (
         "Server error" if status >= 500 else "Viewed page" if request.method in ("GET", "HEAD") else "Request")
+    values = (now(), g.get("log_user") or (user["username"] if user else None), event, outcome,
+              (g.get("detail") or "")[:1000], request.remote_addr, request.method[:10], safe_path(), status,
+              browser_name(ua), ua, request.headers.get("Accept-Language", "")[:100], g.get("device_id"))
     g.db.execute(
         "INSERT INTO activity(at,user_name,event,outcome,detail,ip,method,path,status,browser,user_agent,language,device_id)"
         " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (now(), g.get("log_user") or (user["username"] if user else None), event, outcome,
-         (g.get("detail") or "")[:1000], request.remote_addr, request.method[:10], safe_path(), status,
-         browser_name(ua), ua, request.headers.get("Accept-Language", "")[:100], g.get("device_id")))
+        [clean_text(v) if isinstance(v, str) else v for v in values])
 
 
 def record_safely(resp):
     try:
         record(resp)
     except Exception:
-        current_app.logger.exception("Could not write the activity log for %s", request.path)
+        current_app.logger.exception("Could not write the activity log for %r", request.path)

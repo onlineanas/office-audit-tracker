@@ -20,6 +20,7 @@ ROLE_HELP = {
     "tester": "View and export; update status, report dates and remarks on own projects",
     "viewer": "View and export only"}
 MAX_FAILS, MAX_IP_FAILS, LOCK_SECONDS = 5, 30, 300
+MIN_PASSWORD, TEMP_DAYS = 12, 7
 ABSOLUTE_HOURS = 24
 COMMON = {"password", "passw0rd", "administrator", "welcome", "qwerty", "letmein", "changeme",
           "audittracker", "1234567890", "0123456789", "iloveyou"}
@@ -113,8 +114,8 @@ def check_form_token():
 
 # ---------- passwords ----------
 def password_problem(password, user_name=""):
-    if len(password) < 10:
-        return "Use at least 10 characters."
+    if len(password) < MIN_PASSWORD:
+        return f"Use at least {MIN_PASSWORD} characters."
     if len(password) > 200:
         return "Use 200 characters or fewer."
     low = password.casefold()
@@ -132,17 +133,18 @@ def temp_password():
 
 
 def set_password(con, user_id, password, must_change):
-    con.execute("UPDATE users SET password_hash=?, must_change=? WHERE id=?",
-                (generate_password_hash(password), int(must_change), user_id))
+    con.execute("UPDATE users SET password_hash=?, must_change=?, temp_until=? WHERE id=?",
+                (generate_password_hash(password), int(must_change), time.time() + TEMP_DAYS * 86400 if must_change else None, user_id))
     end_all_sessions(con, user_id)
 
 
-def create_user(con, username, full_name, role, password=None):
+def create_user(con, username, full_name, role, password=None, expires=True):
     password = password or temp_password()
     baseline = con.execute("SELECT COALESCE(MAX(id),0) FROM changes").fetchone()[0]
     cur = con.execute(
-        "INSERT INTO users(username,full_name,role,password_hash,created_at,baseline) VALUES(?,?,?,?,?,?)",
-        (username, full_name, role, generate_password_hash(password), now(), baseline))
+        "INSERT INTO users(username,full_name,role,password_hash,created_at,baseline,temp_until) VALUES(?,?,?,?,?,?,?)",
+        (username, full_name, role, generate_password_hash(password), now(), baseline,
+         time.time() + TEMP_DAYS * 86400 if expires else None))
     return cur.lastrowid, password
 
 

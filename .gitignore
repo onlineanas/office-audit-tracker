@@ -12,3 +12,6 @@ venv/
 # Office workbooks hold client data. Only the empty export template belongs here.
 *.xlsx
 !app/export_template.xlsx
+dist/
+installers/windows/wheels/
+*.nupkg

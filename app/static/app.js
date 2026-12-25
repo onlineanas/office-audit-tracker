@@ -83,6 +83,6 @@ if (kind) {
 // One click is enough.
 document.addEventListener("submit", e => {
   if (e.target === search || e.defaultPrevented) return;
-  setTimeout(() => $$("button", e.target).forEach(b => { b.disabled = true; }));
+  setTimeout(() => $$("button:not([data-again])", e.target).forEach(b => { b.disabled = true; }));
 });
 addEventListener("pageshow", e => { if (e.persisted) location.reload(); });

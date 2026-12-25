@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 DEFAULTS = {
     "host": "0.0.0.0",              # listen on the whole office network
@@ -60,6 +60,14 @@ def load_config(folder: Path) -> dict:
     names = os.environ.get("AUDIT_TRACKER_HOSTNAMES", "")
     cfg["hostnames"] = list(cfg["hostnames"]) + [n.strip() for n in names.split(",") if n.strip()]
     return cfg
+
+
+def save_config(folder: Path, changes: dict) -> None:
+    """Change some settings and keep the rest of the file as it is."""
+    path = folder / "config.json"
+    part = folder / "config.json.part"
+    part.write_text(json.dumps({**_read_json(path), **changes}, indent=2), encoding="utf-8")
+    part.replace(path)
 
 
 def load_fields(folder: Path):

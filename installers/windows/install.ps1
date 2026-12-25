@@ -104,7 +104,8 @@ try {
 
     Write-Host "`nReady. Open $url on this PC or any office computer." -ForegroundColor Green
     $first = Join-Path $Data 'FIRST-LOGIN.txt'
-    if (Test-Path $first) { Write-Host ''; Get-Content $first | Select-Object -First 2 | Out-Host; Write-Host "(also in $first until you change it)" }
+    if ((Test-Path $first) -and -not $Unattended) {    # an unattended run is logged, and passwords stay out of logs
+        Write-Host ''; Get-Content $first | Select-Object -First 2 | Out-Host; Write-Host "(also in $first until you change it)" }
     if (Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object NetworkCategory -eq 'Public') {
         Write-Host "`nOther computers cannot connect yet: Windows treats this network as Public." -ForegroundColor Yellow
         Write-Host 'Open Settings > Network & internet > your connection, and choose Private network.' -ForegroundColor Yellow

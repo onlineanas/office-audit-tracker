@@ -26,6 +26,9 @@
     {% if is_manager() %}<a class="button main" href="{{ url_for('main.new_project') }}">Add project</a>{% endif %}
   </div>
 </div>
+{% if steps %}
+<section class="start"><h2>Get started</h2><ol>{% for text, url, done in steps %}<li{% if done %} class="done"{% endif %}>{% if done %}{{ text }} <span>done</span>{% else %}<a href="{{ url }}">{{ text }}</a>{% endif %}</li>{% endfor %}</ol></section>
+{% endif %}
 <div id="results">
   <nav class="views" aria-label="Quick lists">
     {% for key, text in views %}

@@ -1,0 +1,64 @@
+name: Security scan
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 3 1 * *"      # monthly, for newly found faults in dependencies
+  push:
+    paths: [".github/workflows/security.yml", "requirements.txt"]
+permissions:
+  contents: read
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: pip install -q bandit pip-audit semgrep
+      - name: Known faults in dependencies
+        run: pip-audit -r requirements.txt --require-hashes --disable-pip
+      - name: Bandit
+        run: bandit -q -r app manage.py -ll
+      - name: Semgrep, OWASP Top Ten and Python rules
+        run: semgrep scan --metrics=off --config p/owasp-top-ten --config p/python --config p/flask --config p/javascript --config p/secrets --error app manage.py
+
+  attack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: |
+          pip install -q --only-binary=:all: --require-hashes -r requirements.txt
+          mkdir -p /tmp/t /tmp/zap && chmod 777 /tmp/zap
+          python manage.py --data /tmp/t demo
+          python - <<'PY'
+          import json
+          c = json.load(open("/tmp/t/config.json")) | {"https": False}      # the scanner reads plain HTTP; HTTPS has its own test
+          json.dump(c, open("/tmp/t/config.json", "w"))
+          PY
+          (python manage.py --data /tmp/t run > /tmp/t/out 2>&1 &) ; sleep 5
+          python installers/scan_login.py /tmp/t > /tmp/zap/cookie
+      - name: OWASP ZAP attacks the running app as a signed-in admin
+        run: |
+          docker run --rm --network host -v /tmp/zap:/zap/wrk ghcr.io/zaproxy/zaproxy:stable zap-full-scan.py -t http://localhost:8443/projects -m 5 -T 25 -I -j=false \
+            -J zap.json -w zap.md -z "-config replacer.full_list(0).description=a -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=$(cat /tmp/zap/cookie) -config globalexcludeurl.url_list.url(0).regex=^.*/(logout|password).*$ -config globalexcludeurl.url_list.url(0).enabled=true" || true
+          test -s /tmp/zap/zap.json
+      - name: Result
+        run: |
+          python - <<'PY'
+          import json, sqlite3, sys
+          alerts = [a for s in json.load(open("/tmp/zap/zap.json"))["site"] for a in s["alerts"]]
+          for a in sorted(alerts, key=lambda a: -int(a["riskcode"])):
+              print(a["riskdesc"], "|", a["name"], "|", a["count"], "|", a["instances"][0]["method"], a["instances"][0]["uri"][:120], "|", a["instances"][0].get("evidence", "")[:80])
+          con = sqlite3.connect("/tmp/t/tracker.db")
+          rows = con.execute("select coalesce(user_name,'-'), outcome, count(*) from activity group by 1,2").fetchall()
+          print("Requests recorded:", rows)
+          errors = con.execute("select method, path, detail, count(*) from activity where outcome='error' group by 1,3").fetchall()
+          print("Server errors:", errors)
+          assert sum(r[2] for r in rows if r[0] == "admin") > 300, "the scanner was not signed in"
+          sys.exit(bool(errors) or any(int(a["riskcode"]) >= 2 for a in alerts))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: zap-report, path: /tmp/zap/zap.md, retention-days: 30}

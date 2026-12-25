@@ -3,7 +3,7 @@
 {% block body %}
 <h1>Users</h1>
 {% if error %}<p class="flash error" role="alert">{{ error }}</p>{% endif %}
-{% if shown %}<div class="flash secret" role="status"><p>Give <b>{{ shown[0] }}</b> this one-time password. It is shown only now, and they choose their own when they sign in.</p><p><code>{{ shown[1] }}</code></p></div>{% endif %}
+{% if shown %}<div class="flash secret" role="status"><p>Give <b>{{ shown[0] }}</b> this one-time password. It is shown only now and works for 7 days. They choose their own when they sign in.</p><p><code>{{ shown[1] }}</code></p></div>{% endif %}
 <form method="post" action="{{ url_for('main.users') }}" class="filters boxed">
   {{ m.token() }}
   {% set f = form if error and request.endpoint == 'main.users' else {} %}
