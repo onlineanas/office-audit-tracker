@@ -30,7 +30,7 @@ def post(path, page, **data):
 
 assert "Choose your own password" in post("/login", "/login", username="admin", password=first)
 assert "Password changed" in post("/password", "/password", old=first, new=NEW, again=NEW)
-assert "Project added" in post("/projects/new", "/projects/new", project_name="SMOKE/TEST", client_name="Example")
+assert "Project added" in post("/projects/new", "/projects/new", project_name="SMOKE/TEST", client_name="Example", audit_progress="Audit Started")
 assert b"SMOKE/<wbr>TEST" in get("/projects?q=smoke")
 with zipfile.ZipFile(io.BytesIO(get("/export"))) as z:
     assert b"SMOKE/TEST" in z.read("xl/worksheets/sheet1.xml") + (z.read("xl/sharedStrings.xml") if "xl/sharedStrings.xml" in z.namelist() else b"")
