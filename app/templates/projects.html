@@ -35,7 +35,7 @@
 <div id="results">
   {% if not model.stages %}
   <ul class="pipe" aria-label="Uploads to CERT">
-    {% for key, text, note in (('', 'All projects', ''), ('to_register', 'New, needs AMBAK number', 'Upload to CERT, then enter the number'), ('to_update', 'Changed since upload', 'Update CERT, for example after re-verification'), ('at_cert', 'Up to date at CERT', '')) %}
+    {% for key, text, note in (('', 'All projects', ''), ('to_register', 'To register with CERT', uploads.due ~ ' due now' if uploads.due else 'None due now'), ('to_update', 'Changed since upload', 'Update CERT'), ('at_cert', 'In progress at CERT', ''), ('closed', 'Closed', '')) %}
     <li class="{{ key }}"><a href="{{ link(view='' if args.view == key else key) }}"{% if (args.view or '') == key %} aria-current="true"{% endif %}>{{ text }}<b>{{ uploads[key] }}</b>{% if note %}<small>{{ note }}</small>{% endif %}</a></li>
     {% endfor %}
   </ul>
@@ -65,13 +65,13 @@
     </tr></thead>
     <tbody>
     {% for p in rows %}
-    <tr{% if p.unread %} class="unread"{% endif %}>
+    <tr class="{{ model.state(p) }}{{ ' unread' if p.unread }}">
       <td class="num">{{ p.id }}</td>
       {% for f in model.sheet %}
       {% if f.key == 'project_name' %}
       <th scope="row">{{ name(p) }}</th>
       {% else %}
-      <td class="{{ f.type }}{{ ' changed' if f.key in p.to_upload }}">{% if f.key == 'ambak_audit_number' and not p.data.get(f.key) %}<span class="none">Not yet</span>{% else %}{{ m.value(f, p.data.get(f.key)) }}{% endif %}</td>
+      <td class="{{ f.type }}{{ ' changed' if f.key in p.to_upload }}">{% if f.key == 'ambak_audit_number' and not p.data.get(f.key) %}<span class="none">Not yet</span>{{ m.due(p) }}{% else %}{{ m.value(f, p.data.get(f.key)) }}{% endif %}</td>
       {% endif %}
       {% endfor %}
       {% if model.stages %}<td>{{ m.stage(p.stage) }}</td>{% endif %}<td>{{ p.testers|join(', ') }}</td>
@@ -88,10 +88,10 @@
     </tr></thead>
     <tbody>
     {% for p in rows %}
-    <tr{% if p.unread %} class="unread"{% endif %}>
+    <tr class="{{ model.state(p) }}{{ ' unread' if p.unread }}">
       <td class="num">{{ p.id }}</td>
       <th scope="row">{{ name(p) }}<small>{{ p.data.project_code }}</small></th>
-      <td>{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{{ p.data.ambak_audit_number or 'Not yet' }}{% if p.to_upload %}<small class="warn">Changed since upload</small>{% endif %}{% endif %}</td>
+      <td>{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{{ p.data.ambak_audit_number or 'Not yet' }}{% if not p.data.ambak_audit_number %}{{ m.due(p) }}{% endif %}{% if p.to_upload %}<small class="warn">Changed since upload</small>{% endif %}{% endif %}</td>
       <td>{{ p.data.client_name }}</td>
       <td>{{ p.data.audit_type }}</td>
       <td>{{ p.testers|join(', ') or '–' }}</td>
@@ -109,7 +109,7 @@
   <div class="foot">
     <p>{{ (page - 1) * per_page + 1 }} to {{ (page - 1) * per_page + rows|length }} of {{ total }}</p>
     {% if pages > 1 %}<nav aria-label="Pages">{% if page > 1 %}<a class="button" href="{{ link(page=page-1) }}">Previous</a>{% endif %}{% if page < pages %}<a class="button" href="{{ link(page=page+1) }}">Next</a>{% endif %}</nav>{% endif %}
-    <p class="legend">{% if wide %}<span class="swatch"></span>Changed since the last CERT upload{% endif %} <span class="tag">New</span> Changed by someone else since you opened it</p>
+    <p class="legend"><span class="swatch scheduled"></span>Scheduled <span class="swatch closed"></span>Closed {% if wide %}<span class="swatch"></span>Changed since the last CERT upload{% endif %} <span class="tag">New</span> Changed by someone else since you opened it</p>
   </div>
   {% elif any_projects %}
   <div class="empty"><h2>No projects match</h2><p>Try fewer words, or <a href="{{ url_for('main.projects') }}">show all projects</a>.</p></div>

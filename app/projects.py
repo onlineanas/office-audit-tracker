@@ -3,7 +3,7 @@ import json
 import re
 
 from .dates import parse_date, show_date, version_events
-from .db import now, tx
+from .db import meta, now, set_meta, tx
 
 LIMITS = {"text": 300, "suggest": 300, "choice": 100, "date": 40, "long": 5000, "versions": 5000}
 CUSTOM_GROUP = "More details"
@@ -13,9 +13,13 @@ NOT_FOR_CERT = {NUMBER, AMBAK, "remarks", "stage", "testers"}      # a change he
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 
 
-# The two reasons for an upload, as fixed SQL.
-NEW = "(json_extract(p.data,'$.ambak_audit_number') IS NULL)"
-CHANGED = f"(NOT {NEW} AND p.to_upload!='[]')"
+# Where a project stands with CERT, as fixed SQL.
+CLOSED = "(COALESCE(json_extract(p.data,'$.ambak_status'),'')='Finalized')"
+NEW = f"(NOT {CLOSED} AND json_extract(p.data,'$.ambak_audit_number') IS NULL)"
+CHANGED = f"(NOT {CLOSED} AND NOT {NEW} AND p.to_upload!='[]')"
+STEPS = {"to_register": NEW, "to_update": CHANGED, "at_cert": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED})", "closed": CLOSED,
+         "scheduled": f"(NOT {CLOSED} AND json_extract(p.data,'$.audit_progress')='Not Started')",
+         "due": f"({NEW} AND COALESCE(p.start_date,'')<=?)"}        # the only one with a value to bind: today
 
 
 class Conflict(Exception):
@@ -89,7 +93,10 @@ class Model:
         """The values with a new version line started in every version-wise field."""
         lines = "\n".join(values.get(k) or "" for k in self.version_keys)
         n = max([int(m) for m in re.findall(r"(?i)\bv(?:er(?:sion)?)?\s*\.?\s*(\d{1,3})\b", lines)], default=0) + 1
-        return {**values, **{k: f"{values.get(k) or ''}\nVersion {n} - ".lstrip("\n") for k in self.version_keys}}
+        restart = {"audit_progress": "Not Started", "overall_status": "Ongoing"}
+        if values.get(AMBAK) == "Finalized":
+            restart[AMBAK] = "Added"        # a closed project opens again
+        return {**values, **restart, **{k: f"{values.get(k) or ''}\nVersion {n} - ".lstrip("\n") for k in self.version_keys}}
 
     # ---------- validation ----------
     def clean_value(self, f, raw):
@@ -105,6 +112,8 @@ class Model:
             text = re.sub(r"\s*\n\s*", " ", text)
         if len(text) > LIMITS[f["type"]]:
             return text, f"Too long: {len(text)} characters, the limit is {LIMITS[f['type']]}."
+        if text and f.get("aliases"):
+            text = next((v for k, v in f["aliases"].items() if k.casefold() == text.casefold()), text)
         if text and f.get("options"):
             match = next((o for o in f["options"] if o.casefold() == text.casefold()), None)
             if match:
@@ -162,7 +171,9 @@ class Model:
                 if f["type"] == "date":
                     y, m, d = v.split("-")
                     words += [f"{d}-{m}-{y}", f"{d}/{m}/{y}", show_date(v)]
-        con.execute("UPDATE projects SET search_text=? WHERE id=?", ("\n".join(words).casefold(), pid))
+        starts = [d for d, label in version_events(values.get("auditing_period"), "period")[0] if label.endswith("starts")]
+        con.execute("UPDATE projects SET search_text=?, start_date=? WHERE id=?",
+                    ("\n".join(words).casefold(), starts[-1] if starts else None, pid))
         con.execute("DELETE FROM events WHERE project_id=?", (pid,))
         con.executemany("INSERT INTO events VALUES(?,?,?,?)", [(pid, *e) for e in self.events(values)])
 
@@ -267,8 +278,9 @@ class Model:
             con.executemany(
                 "INSERT INTO changes(project_id,version,user_id,user_name,at,action,field,old,new) VALUES(?,?,?,?,?,'changed',?,?,?)",
                 [(pid, version, user["id"], user["full_name"], t, k, old.get(k) or "", new[k] or "") for k in changed])
-            # The first number means that CERT has the details as they are now.
-            self._set_uploaded(con, pid, None if not data.get(NUMBER) else version if registered else p["cert_version"], data)
+            # The first number, and closing, mean that CERT has the details as they are now.
+            closing = AMBAK in changed and new[AMBAK] == "Finalized"
+            self._set_uploaded(con, pid, None if not data.get(NUMBER) else version if registered or closing else p["cert_version"], data)
         return [self.label(k) for k in changed]
 
     def set_archived(self, con, user, pid, archived):
@@ -283,6 +295,24 @@ class Model:
                         (pid, p["version"] + 1, user["id"], user["full_name"], t, "archived" if archived else "restored"))
 
     # ---------- uploads to CERT ----------
+    @staticmethod
+    def state(p):
+        """The colour of the row."""
+        return "closed" if p["data"].get(AMBAK) == "Finalized" else "scheduled" if p["data"].get("audit_progress") == "Not Started" else ""
+
+    def missing(self, values):
+        """Details CERT needs that are not filled in yet."""
+        return [f["label"] for f in self.base if f.get("cert") and not values.get(f["key"])]
+
+    def fill_start_dates(self, con):
+        """Once, for projects saved before 1.1.0."""
+        if meta(con, "start_dates"):
+            return
+        with tx(con):
+            for r in con.execute("SELECT id,data,stage FROM projects").fetchall():
+                self._index(con, r["id"], json.loads(r["data"]), r["stage"])
+            set_meta(con, "start_dates", "1")
+
     def _changed_since(self, con, pid, version, data):
         """Office columns that differ from what was last uploaded."""
         if version is None:
@@ -310,11 +340,11 @@ class Model:
             self._set_uploaded(con, pid, version, data)
         return True
 
-    def upload_counts(self, con):
+    def upload_counts(self, con, today):
         """How many projects are in each step of the handover to CERT."""
-        r = con.execute(f"SELECT COUNT(*), SUM({NEW}), SUM({CHANGED}) FROM projects p WHERE archived=0").fetchone()  # nosec B608
-        total, new, changed = r[0], r[1] or 0, r[2] or 0
-        return {"": total, "to_register": new, "to_update": changed, "at_cert": total - new - changed}
+        sums = ", ".join(f"COALESCE(SUM({s}),0)" for s in STEPS.values())
+        r = con.execute(f"SELECT COUNT(*), {sums} FROM projects p WHERE archived=0", (today.isoformat(),)).fetchone()  # nosec B608
+        return dict(zip(["", *STEPS], r, strict=True))
 
     # ---------- searching ----------
     def query(self, user, args, today):
@@ -339,8 +369,9 @@ class Model:
             params.append(user["id"])
         elif view == "new":
             where.append("unread")
-        elif view in ("to_register", "to_update", "at_cert"):
-            where.append({"to_register": NEW, "to_update": CHANGED, "at_cert": f"NOT {NEW} AND NOT {CHANGED}"}[view])
+        elif view in STEPS:
+            where.append(STEPS[view])
+            params += [today.isoformat()] if view == "due" else []
         elif view == "overdue":
             where.append(f"{due} < ? AND {open_}")
             params += [today.isoformat(), *self.done]
@@ -359,6 +390,8 @@ class Model:
         if sort in self.by_key:         # a known key, already checked to be plain letters
             col = f"json_extract(p.data,'$.{sort}')"
             return sql, params, f"{col} IS NULL, {col} COLLATE NOCASE {direction}, p.id DESC", []
+        if sort == "start":
+            return sql, params, f"p.start_date {direction}, p.id", []
         if sort == "updated":
             return sql, params, f"p.updated_at {direction}, p.id {direction}", []
         return sql, params, "p.id " + ("ASC" if sort == "id" and direction == "ASC" else "DESC"), []

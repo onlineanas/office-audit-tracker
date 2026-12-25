@@ -11,11 +11,11 @@ from pathlib import Path
 
 from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, send_file, url_for
 
-from . import auth, backup, excel
+from . import auth, backup, entry, excel
 from .auth import is_admin, is_manager, role_required
 from .config import save_config
 from .db import meta, now, set_meta, tx
-from .projects import NUMBER, Conflict, Duplicate, clean_text, mark_seen, tester_names
+from .projects import AMBAK, NEW, NUMBER, Conflict, Duplicate, clean_text, mark_seen, tester_names
 
 bp = Blueprint("main", __name__)
 OPEN = {"main.login", "main.healthz", "main.certificate", "static"}
@@ -151,7 +151,7 @@ def home():
 def projects():
     args = request.args.to_dict()
     if not args.get("sort"):        # the same order as the Excel sheet
-        args.update(sort="id", dir="asc")
+        args.update(sort="start" if args.get("view") in ("to_register", "due", "scheduled") else "id", dir="asc")
     today = date.today()
     try:
         page = max(1, min(int(args.get("page", 1)), 100_000))
@@ -163,14 +163,14 @@ def projects():
     pages = max(1, -(-total // PAGE))
     page = min(page, pages)
     rows = M().search(g.db, g.user, args, today, PAGE, (page - 1) * PAGE)
-    views = [("", "All"), ("new", "New to you")]
+    views = [("", "All"), ("due", "Register now"), ("scheduled", "Scheduled"), ("new", "New to you")]
     if "due_date" in M().by_key:
         views += [("overdue", "Overdue"), ("week", "Due in 7 days")]
     if g.user["role"] != "viewer":
         views.insert(1, ("mine", "Assigned to me"))
     if is_admin():
         views.append(("archived", "Archived"))
-    counts = {v: M().count(g.db, g.user, {"view": v}, today) for v, _ in views if v in ("mine", "new", "overdue", "week")}
+    counts = {v: M().count(g.db, g.user, {"view": v}, today) for v, _ in views if v in ("mine", "due", "scheduled", "new", "overdue", "week")}
     if args.get("q"):
         log_event("Searched", f"“{args['q'][:100]}”, {total} found")
     recent = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -181,7 +181,7 @@ def projects():
     short = short_view(args)
     page_html = render_template("projects.html", rows=rows, total=total, page=page, pages=pages, args=args, link=link,
                            views=views, counts=counts, stages=M().stage_counts(g.db, g.user, args, today) if M().stages else [],
-                           uploads=M().upload_counts(g.db), people=people(False),
+                           uploads=M().upload_counts(g.db, today), people=people(False),
                            recent=recent, wide=not short, per_page=PAGE,
                            any_projects=total or g.db.execute("SELECT 1 FROM projects WHERE archived=0").fetchone(),
                            steps=first_steps())
@@ -232,8 +232,21 @@ def suggestions():
 
 def form_page(p, values, errors, status=200, **extra):
     allowed = editable(p) if p else every_key()
-    return render_template("form.html", p=p, v=values, errors=errors, allowed=allowed, people=people(),
+    rows = extra.pop("rows", None) or entry.versions(values)
+    if rows == []:
+        rows = [{"no": 1}]
+    return render_template("form.html", p=p, rows=rows, entry=entry, v=values, errors=errors, allowed=allowed, people=people(),
                            suggest=suggestions(), **{"theirs": {}, "message": None, **extra}), status
+
+
+def check_process(values, old, errors):
+    """Rules of the hand-over to CERT, for what is being changed now."""
+    problem = entry.plan_problem(values, old, date.today())
+    if problem:
+        errors.setdefault("auditing_period", problem)
+    now_ = {**old, **values}
+    if values.get(AMBAK) == "Finalized" != old.get(AMBAK) and not now_.get(NUMBER):
+        errors.setdefault(AMBAK, "Enter the AMBAK number before closing the project.")
 
 
 def picked_testers():
@@ -248,8 +261,11 @@ def picked_testers():
 def new_project():
     if request.method == "GET":
         return form_page(None, {"stage": (M().stages or [""])[0], "entry_date": date.today().isoformat(), "tester_ids": set(),
-                                "ambak_status": "Not Included"}, {})
-    values, errors = M().clean(request.form)
+                                "ambak_status": "Not Included", "audit_progress": "Not Started"}, {})
+    raw, wrong = entry.read(M(), request.form, {})
+    values, errors = M().clean(raw)
+    errors |= wrong
+    check_process(values, {}, errors)
     stage = request.form.get("stage", "") if M().stages else ""
     ids, ok = picked_testers()
     if M().stages and stage not in M().stages:
@@ -266,7 +282,7 @@ def new_project():
                 pid = M().add(g.db, g.user, values, stage, ids)
     if errors:
         log_event("Project not saved", "; ".join(M().label(k) for k in errors), "failed")
-        return form_page(None, {**request.form.to_dict(), "tester_ids": set(ids)}, errors, 400)
+        return form_page(None, {**raw, "stage": stage, "tester_ids": set(ids)}, errors, 400, rows=entry.sent_rows(request.form))
     log_event("Added project", f"#{pid} {values['project_name']}")
     flash("Project added.")
     for n in [*M().notes(values), M().same_code(g.db, pid, values)]:
@@ -296,7 +312,8 @@ def project(pid):
             h["first"] = [(k, first[k]) for k in ["stage", "testers", *[f["key"] for f in M().fields]] if first.get(k)]
     mark_seen(g.db, g.user["id"], pid)
     log_event("Viewed project", f"#{pid} {p['data'].get('project_name', '')}")
-    return render_template("project.html", p=p, history=history, fresh=fresh, allowed=editable(p), notes=M().notes(p["data"]))
+    return render_template("project.html", p=p, history=history, fresh=fresh, allowed=editable(p), notes=M().notes(p["data"]),
+                           missing=M().missing(p["data"]))
 
 
 @bp.route("/projects/<int(max=2147483647):pid>/edit", methods=["GET", "POST"])
@@ -311,17 +328,20 @@ def edit_project(pid):
         again = request.args.get("reverify") and set(M().version_keys) <= allowed
         return form_page(p, M().next_version(current) if again else current, {}, again=again)
     known = {f["key"] for f in M().fields} | {"stage", "testers"}
-    if (set(request.form) & known) - allowed:
-        log_event("Not allowed", f"#{pid}: tried to change {', '.join(sorted((set(request.form) & known) - allowed))}")
+    raw, wrong = entry.read(M(), request.form, p["data"])
+    if (set(raw) & known) - allowed:
+        log_event("Not allowed", f"#{pid}: tried to change {', '.join(sorted((set(raw) & known) - allowed))}")
         abort(403)
     if not request.form.get("version", "").isdecimal() or len(request.form["version"]) > 9:
         abort(400, "This form is incomplete. Reload the page and try again.")
     # Only what the form sent is changed, so a partial form can never blank other fields.
-    values, errors = M().clean(request.form, set(request.form) & allowed)
+    values, errors = M().clean(raw, set(raw) & allowed)
+    errors |= wrong
     for k in set(M().version_keys) & set(values):       # a version line that was started and left empty
         values[k] = re.sub(r"(?i)(?:^|\n)version \d+ *-?$", "", values[k])
     for k in [k for k in errors if p["data"].get(k) and values[k] == p["data"][k]]:
         del errors[k]       # an old value that is no longer offered may stay as it is
+    check_process(values, p["data"], errors)
     ids = None
     if "stage" in request.form:
         values["stage"] = request.form["stage"]
@@ -333,7 +353,7 @@ def edit_project(pid):
         ids = sorted(set(ids) | (p["tester_ids"] - {u["id"] for u in people()}))
         if not ok:
             errors["testers"] = "One of the chosen testers is no longer available."
-    entered = {**current, **request.form.to_dict(), "tester_ids": set(ids) if ids is not None else p["tester_ids"]}
+    entered = {**current, **raw, "tester_ids": set(ids) if ids is not None else p["tester_ids"]}
     changed = []
     try:
         if not errors:
@@ -347,7 +367,7 @@ def edit_project(pid):
             "Correct yours if needed, then save again."))
     if errors:
         log_event("Project not saved", f"#{pid} " + "; ".join(M().label(k) for k in errors), "failed")
-        return form_page(p, entered, errors, 400)
+        return form_page(p, entered, errors, 400, rows=entry.sent_rows(request.form))
     log_event("Edited project", f"#{pid}: {', '.join(changed)}" if changed else f"#{pid}: nothing changed")
     flash("Saved." if changed else "Nothing was changed.")
     new_code = values if values.get("project_code") != p["data"].get("project_code") else {}
@@ -379,7 +399,9 @@ def cert(pid):
     p = get_project(pid)
     if p["archived"] or not request.form.get("version", "").isdecimal() or len(request.form["version"]) > 9:
         abort(400, "Reload the page and try again.")
-    version, number = int(request.form["version"]), ""
+    version = int(request.form["version"])
+    if request.form.get("do") == "close":
+        return close(p, version)
     if not p["data"].get(NUMBER):
         number, error = M().clean_value(M().by_key[NUMBER], request.form.get("number"))
         if not number or error:
@@ -397,6 +419,29 @@ def cert(pid):
         log_event("Marked as uploaded to CERT", f"#{pid}")
         flash("Marked as uploaded to CERT.")
     return redirect(url_for("main.project", pid=pid))
+
+
+def close(p, version):
+    """Every finding is fixed and the project is closed in the AMBAK portal."""
+    number = clean_text(request.form.get("certificate_number", "")).strip()[:300]
+    if not p["data"].get(NUMBER):
+        flash("Enter the AMBAK number before closing the project.", "error")
+    elif p["to_upload"]:
+        flash("Upload the changed details to CERT first.", "error")
+    elif p["data"].get(AMBAK) != "Finalized":
+        new = {AMBAK: "Finalized", "overall_status": "Completed"}
+        if number:
+            new |= {"certificate_number": number, "certificate_status": "Issued"}
+        try:
+            M().update(g.db, g.user, p["id"], version, new)
+        except Conflict:
+            flash("Someone else changed this project just now. Check it and close it again.", "error")
+            return redirect(url_for("main.project", pid=p["id"]))
+        log_event("Closed project", f"#{p['id']}")
+        flash("Project closed.")
+        if not number and not p["data"].get("certificate_number"):
+            flash("There is no certificate number yet. Add it with Edit when it is issued.", "note")
+    return redirect(url_for("main.project", pid=p["id"]))
 
 
 @bp.post("/projects/<int(max=2147483647):pid>/<any(archive,restore):action>")
@@ -419,16 +464,21 @@ def calendar():
         year, month = today.year, today.month
     mine = request.args.get("mine") == "1"
     weeks = cal.Calendar(0).monthdatescalendar(year, month)
-    sql = ("SELECT e.*, json_extract(p.data,'$.project_name') name, json_extract(p.data,'$.client_name') client, p.stage "
-           "FROM events e JOIN projects p ON p.id=e.project_id WHERE p.archived=0 AND e.date BETWEEN ? AND ?")
+    # NEW is fixed text; every value is bound.
+    sql = ("SELECT e.*, json_extract(p.data,'$.project_name') name, json_extract(p.data,'$.client_name') client, p.stage, p.start_date, "
+           f"{NEW} AS waiting "
+           "FROM events e JOIN projects p ON p.id=e.project_id WHERE p.archived=0 AND e.date BETWEEN ? AND ?")  # nosec B608
     params = [weeks[0][0].isoformat(), weeks[-1][-1].isoformat()]
     if mine:
         sql += " AND EXISTS(SELECT 1 FROM project_testers t WHERE t.project_id=p.id AND t.user_id=?)"
         params.append(g.user["id"])
     days = {}
     for e in g.db.execute(sql + " ORDER BY e.date, e.kind='due_date' DESC, name", params):
-        days.setdefault(e["date"], []).append({**dict(e), "late": e["kind"] == "due_date" and e["date"] < today.isoformat()
-                                               and e["stage"] not in M().done})
+        e = dict(e)
+        if e["waiting"] and e["kind"] == "auditing_period" and e["date"] == e["start_date"] and e["label"].endswith("starts"):
+            e |= {"kind": "register", "label": "Register with CERT"}
+        e["late"] = e["date"] < today.isoformat() and (e["kind"] == "register" or e["kind"] == "due_date" and e["stage"] not in M().done)
+        days.setdefault(e["date"], []).append(e)
     first = date(year, month, 1)
     return render_template("calendar.html", weeks=weeks, days=days, first=first, mine=mine,
                            prev=(first - timedelta(days=1)).strftime("%Y-%m"), next=(first + timedelta(days=32)).strftime("%Y-%m"))

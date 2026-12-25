@@ -7,8 +7,9 @@ A web app that replaces the Excel audit tracker. It runs on one office PC, and e
 **What it does**
 
 - Shows the 22 columns of the office sheet in the same order and wording, plus optional fields an admin adds in the app
-- Follows the hand-over to CERT: new projects that still need an AMBAK number, and projects changed since they were last uploaded
-- Starts the next version line for a re-verification with one button
+- Follows each project through CERT: planned, to register on its start date, changed since the last upload, in progress, closed
+- Keeps auditors, dates and report date for each audit version, and starts the next one for a re-verification
+- Colours closed and scheduled rows and changed cells, on screen and in the Excel export
 - Exports to the office's own Excel layout, with its colours, widths, borders and number formats
 - Imports the existing Excel file, or cells pasted from Excel, and shows problems before saving anything
 - Searches everything while you type: name, client, code, tester, date
@@ -132,13 +133,19 @@ Date boxes follow the browser's language. If they show month first, set the brow
 
 ## Working with CERT
 
-1. Someone adds a project. It is listed under **New, needs AMBAK number**.
-2. Upload its details to CERT. When CERT issues the number, open the project and enter it. The AMBAK Platform Status becomes Added. The same number cannot be used twice.
-3. For a re-verification, open the project and choose **Re-verification**. It starts the next version line in auditor names, auditing period and report status.
-4. The project moves to **Changed since upload**, and the changed cells stay yellow for everyone.
-5. Update CERT, then choose **Mark as uploaded to CERT**. Changes made after you opened the page stay yellow.
+1. **Add project**: staff fill in the details. A planned audit needs its expected start date, which cannot be in the past. The project page lists what CERT still needs.
+2. **Register now** lists projects whose start date has come. Register them with CERT, open the project and enter the AMBAK number. The AMBAK Platform Status becomes Added. A number cannot be used twice.
+3. **Re-verification**: open the project and choose it. Fill in the next version's auditors and start date, and the scope if it changed. The AMBAK number stays the same.
+4. **Changed since upload** lists projects edited after the last upload. The changed cells stay yellow for everyone. Update CERT, then choose **Mark as uploaded to CERT**.
+5. **Close project** when everything is fixed, with the certificate number if you have it. The AMBAK Platform Status becomes Finalized. A later re-verification opens the project again.
 
-A change to the remarks, AMBAK number or AMBAK status does not ask for a new upload. Projects imported with an AMBAK number count as uploaded.
+| Colour | Meaning |
+|---|---|
+| Blue row | Scheduled: Audit Progress is Not Started. “Planned” in an imported file is read as Not Started |
+| Green row | Closed: AMBAK Platform Status is Finalized |
+| Yellow cell | Changed since the last upload. Remarks and the AMBAK columns do not count |
+
+The Excel export uses the same colours. They are set in `app/static/style.css` and `app/excel.py`.
 
 ## Backup and restore
 

@@ -6,7 +6,7 @@
   <div><h1>{{ p.data.project_name|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% endif %}{% for x in (p.data.project_code, p.data.client_name) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
   <div class="actions">
     {% if is_admin() %}<form method="post" action="{{ url_for('main.archive', pid=p.id, action='restore' if p.archived else 'archive') }}">{{ m.token() }}<button>{{ 'Restore' if p.archived else 'Archive' }}</button></form>{% endif %}
-    {% if is_manager() and allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id, reverify=1) }}#auditor_names">{{ m.icon('plus') }}Re-verification</a>{% endif %}
+    {% if is_manager() and allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id, reverify=1) }}#versions">{{ m.icon('plus') }}Re-verification</a>{% endif %}
     {% if allowed %}<a class="button main" href="{{ url_for('main.edit_project', pid=p.id) }}">{{ m.icon('edit') }}{{ 'Edit' if is_manager() else 'Update status' }}</a>{% endif %}
   </div>
 </div>
@@ -24,16 +24,23 @@
 </form>
 {% elif not p.archived %}
 {% set number = p.data.ambak_audit_number %}
-<section class="cert {{ 'to_register' if not number else 'to_update' if p.to_upload else 'at_cert' }}">
-  {% if not number %}
-  <div><h2>New, needs AMBAK number</h2><p>Upload these details to CERT, then enter the number it issues.</p></div>
+{% set closed = model.state(p) == 'closed' %}
+<section class="cert {{ 'closed' if closed else 'to_register' if not number else 'to_update' if p.to_upload else 'at_cert' }}">
+  {% if closed %}
+  <div><h2>Closed</h2><p>{{ 'Certificate ' ~ p.data.certificate_number if p.data.certificate_number else 'The certificate number is not filled in yet.' }}</p></div>
+  {% elif not number %}
+  <div><h2>To register with CERT</h2>
+    <p>{% if not p.start_date %}No expected start date is given.{% elif p.start_date > today().isoformat() %}Register it on the expected start date, {{ p.start_date|day }}.{% elif p.start_date == today().isoformat() %}The audit starts today, so register it today.{% else %}The start date was {{ p.start_date|day }}, so register it now.{% endif %} Then enter the number CERT issues.</p>
+    {% if missing %}<p class="warn">Still missing: {{ missing|join(', ') }}</p>{% endif %}</div>
   {% if is_manager() %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}">
     <input name="number" aria-label="AMBAK Audit Number" placeholder="AMBAK Audit Number" maxlength="300" autocomplete="off" required><button class="main">Save number</button></form>{% endif %}
   {% elif p.to_upload %}
   <div><h2>Changed since the last CERT upload</h2><p>{% for k in p.to_upload %}{{ model.label(k) }}{{ ', ' if not loop.last }}{% endfor %}. The changed details are yellow below.</p></div>
   {% if is_manager() %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}"><button class="main">Mark as uploaded to CERT</button></form>{% endif %}
   {% else %}
-  <div><h2>Up to date at CERT</h2><p>AMBAK Audit Number {{ number }}</p></div>
+  <div><h2>In progress at CERT</h2><p>Everything is uploaded. When all findings are fixed, close it here and in the AMBAK portal.</p></div>
+  {% if is_manager() %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}">
+    <input name="certificate_number" value="{{ p.data.certificate_number }}" aria-label="Certificate Reference Number" placeholder="Certificate Reference Number" maxlength="300" autocomplete="off"><button name="do" value="close">Close project</button></form>{% endif %}
   {% endif %}
 </section>
 {% endif %}

@@ -176,7 +176,7 @@ def test_list_form_and_project_page_follow_the_excel_sheet(browser, add):
     pid = add()
     assert shown(text(m.get("/projects")), r"<th scope=\"col\".*?</th>")[:22] == office
     assert shown(text(m.get(f"/projects/{pid}")), r"<dt>(.*?)</dt>") == office
-    assert shown(text(m.get("/projects/new")), r"<label for=.*?</label>") == office
+    assert shown(text(m.get("/projects/new")), r"<label for=.*?</label>|<span class=\"label\".*?</span>")[:22] == office
 
 
 def test_short_list_is_remembered(browser, add):
@@ -207,9 +207,9 @@ def test_saving_without_changes_leaves_no_history(browser, add, con):
 def test_unseen_changes_are_highlighted_per_user(browser, add):
     v, m = browser("vik"), browser("mona")
     pid = add(remarks="a")
-    assert 'class="unread"' in text(v.get("/projects")) and 'class="unread"' not in text(m.get("/projects"))
+    assert ' unread"' in text(v.get("/projects")) and ' unread"' not in text(m.get("/projects"))
     v.get(f"/projects/{pid}")
-    assert 'class="unread"' not in text(v.get("/projects"))
+    assert ' unread"' not in text(v.get("/projects"))
     m.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "b"})
     assert "ACME" in text(v.get("/projects?view=new"))
     page = text(v.get(f"/projects/{pid}"))
@@ -217,7 +217,7 @@ def test_unseen_changes_are_highlighted_per_user(browser, add):
     assert "ACME" not in text(v.get("/projects?view=new"))
     m.post(f"/projects/{pid}/edit", {"version": "2", "remarks": "c"})
     v.post("/projects/seen")
-    assert 'class="unread"' not in text(v.get("/projects"))
+    assert ' unread"' not in text(v.get("/projects"))
 
 
 def test_recent_changes_are_marked(browser, add):
@@ -228,7 +228,7 @@ def test_recent_changes_are_marked(browser, add):
 # ---------- FR6 calendar ----------
 @pytest.mark.stages
 def test_calendar_puts_dates_on_the_right_day(browser, add):
-    pid = add(work_order_date="2026-03-05", due_date="2026-03-20", auditing_period="Version 2 - 10-03-2026 to- 12-03-2026",
+    pid = add(ambak_audit_number="A1", work_order_date="2026-03-05", due_date="2026-03-20", auditing_period="Version 2 - 10-03-2026 to- 12-03-2026",
               report_status="Version 2 - 15-03-2026")
     page = text(browser("vik").get("/calendar?month=2026-03"))
     for day, label in (("05", "Work Order"), ("20", "Due"), ("10", "V2 audit starts"), ("12", "V2 audit ends"), ("15", "V2 report")):
@@ -358,7 +358,7 @@ def test_reverification_starts_the_next_version(browser, add, con):
     pid = add(ambak_audit_number="AUD1", auditor_names="Version 1 - Tara", auditing_period="Version 1 - 01-02-2026 to 05-02-2026")
     m = browser("mona")
     page = text(m.get(f"/projects/{pid}/edit?reverify=1"))
-    assert page.count("Version 2 - ") == 3 and "Version 1 - Tara\nVersion 2 - " in page
+    assert re.findall(r'name="v_no" value="(\d+)"', page) == ["1", "2"] and '<option selected value="Not Started">' in page
     m.post(f"/projects/{pid}/edit", {"version": "1", "auditor_names": "Version 1 - Tara\r\nVersion 2 - Theo",
                                      "auditing_period": "Version 1 - 01-02-2026 to 05-02-2026\r\nVersion 2 - ", "report_status": "Version 2 - "})
     assert json.loads(con.execute("SELECT to_upload FROM projects").fetchone()[0]) == ["auditor_names"]
@@ -370,7 +370,7 @@ def test_imported_rows_with_a_number_are_already_at_cert(app, con):
     with db.tx(con):
         model.add(con, boss, {"project_name": "A", "ambak_audit_number": "1"}, "", action="imported")
         model.add(con, boss, {"project_name": "B"}, "", action="imported")
-    assert model.upload_counts(con) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1}
+    assert model.upload_counts(con, date.today()) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1, "closed": 0, "scheduled": 0, "due": 1}
 
 
 def test_stages_are_off_unless_switched_on(browser, add):
@@ -379,6 +379,128 @@ def test_stages_are_off_unless_switched_on(browser, add):
     assert b.post(f"/projects/{pid}/stage", {"stage": "Testing"}).status_code == 403
     for url in ("/projects", "/projects?cols=short", f"/projects/{pid}", "/projects/new"):
         assert not re.search(r"Stage|Due Date|Proposal", text(b.get(url))), url
+
+
+# ---------- the entry boxes ----------
+SOON, LATER, PAST = (date.today() + timedelta(days=3)), (date.today() + timedelta(days=9)), (date.today() - timedelta(days=2))
+
+
+def stored(con, pid):
+    return json.loads(con.execute("SELECT data FROM projects WHERE id=?", (pid,)).fetchone()[0])
+
+
+def rows(*versions):
+    """Form values for the version table: (number, auditors, start, end, report)."""
+    return {f"v_{k}": [str(v[i]) for v in versions] for i, k in enumerate(("no", "auditors", "start", "end", "report"))}
+
+
+def test_boxes_write_the_sheets_own_text(browser, con):
+    m = browser("mona")
+    r = m.post("/projects/new", {
+        "project_name": "P", "client_name": "C", "audit_progress": "Audit Started",
+        "audit_type_shown": "1", "audit_type": ["API", "WEB", "Others"], "audit_type_other": "Red team",
+        "auditee_sector_shown": "1", "auditee_sector": "Public Sector", "auditee_sector_other": "not chosen",
+        "auditee_contact_shown": "1", "auditee_contact_name": "Asha  Rao", "auditee_contact_role": "IT Head", "auditee_contact_email": "asha@example.com",
+        **rows((1, "Tara, Theo", "2026-02-01", "2026-02-05", "2026-02-09"), (2, "Theo", "2026-03-01", "", ""), (3, "", "", "", ""))})
+    assert r.status_code == 302, text(r)
+    d = stored(con, 1)
+    assert (d["audit_type"], d["auditee_sector"], d["auditee_contact"]) == ("WEB / API / Others: Red team", "Public Sector", "Asha Rao, IT Head, asha@example.com")
+    assert d["auditor_names"] == "Version 1 - Tara, Theo\nVersion 2 - Theo"
+    assert d["auditing_period"] == "Version 1 - 01-02-2026 to 05-02-2026\nVersion 2 - 01-03-2026"
+    assert d["report_status"] == "Version 1 - 09-02-2026"
+    page = text(m.get("/projects/1/edit"))
+    for shown in ('value="Tara, Theo"', 'value="2026-02-05"', 'value="Red team"', 'value="asha@example.com"', 'value="IT Head"'):
+        assert shown in page
+
+
+def test_saving_the_boxes_unchanged_keeps_the_sheets_spelling(browser, add, con):
+    pid = add(auditor_names="Version 5 - Asha\nVersion 6- Asha", auditing_period="Version 5  - 14-07-2026 to 21-07-2026\nVersion 3 - 21-09-2026 to- 24-10-2026",
+              audit_type="Web/API", auditee_contact="Asha Rao,IT Head, asha@example.com")
+    before = stored(con, pid)
+    page = text(browser("mona").get(f"/projects/{pid}/edit"))
+    assert re.findall(r'name="v_no" value="(\d+)"', page) == ["3", "5", "6"]
+    browser("mona").post(f"/projects/{pid}/edit", {
+        "version": "1", "audit_type_shown": "1", "audit_type": ["WEB", "API"], "auditee_contact_shown": "1", "auditee_contact_name": "Asha Rao",
+        "auditee_contact_role": "IT Head", "auditee_contact_email": "asha@example.com",
+        **rows((3, "", "2026-09-21", "2026-10-24", ""), (5, "Asha", "2026-07-14", "2026-07-21", ""), (6, "Asha", "", "", ""))})
+    assert stored(con, pid) == before and con.execute("SELECT version FROM projects").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("values,box", [({"auditor_names": "Asha did both"}, 'name="auditor_names"'), ({"auditing_period": "Version 1 - 31-02-2026"}, 'name="auditing_period"'),
+                                        ({"auditee_contact": "A, a@example.com, B, b@example.com"}, 'name="auditee_contact"')])
+def test_text_that_does_not_fit_the_boxes_stays_editable(browser, add, values, box):
+    pid = add(**values)
+    assert box in text(browser("mona").get(f"/projects/{pid}/edit"))
+
+
+@pytest.mark.parametrize("bad,msg", [
+    ({"audit_type_shown": "1", "audit_type": "Others", "audit_type_other": " "}, "Write what the other one is"),
+    ({"auditee_contact_shown": "1", "auditee_contact_name": "A", "auditee_contact_role": "", "auditee_contact_email": "a@b"}, "is not an email address"),
+    ({"auditee_contact_shown": "1", "auditee_contact_name": "", "auditee_contact_role": "Head", "auditee_contact_email": ""}, "Write the name too"),
+    (rows((1, "A", "2026-02-05", "2026-02-01", "")), "Version 1 ends before it starts"), (rows((1, "A", "", "2026-02-01", "")), "Version 1 needs a start date"),
+    (rows((1, "A", "", "", ""), (1, "B", "", "", "")), "Version 1 is there twice"), (rows(("x", "A", "", "", "")), "needs a number"),
+    (rows((1, "A", "2026-02-31", "", "")), "a date that does not exist"),
+    ({"ambak_status": "Finalized"}, "Enter the AMBAK number before closing")])
+def test_mistakes_in_the_boxes_are_explained(browser, con, bad, msg):
+    r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "remarks": "keep me", **bad})
+    assert r.status_code == 400 and msg in text(r) and "keep me" in text(r)
+    assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+
+
+def test_planned_audit_needs_a_start_date_from_today_on(browser, con):
+    m = browser("mona")
+
+    def save(url, **v):
+        return m.post(url, {"project_name": "P", "client_name": "C", "audit_progress": "Not Started", **v})
+    assert "needs the expected start date" in text(save("/projects/new"))
+    assert "in the past" in text(save("/projects/new", **rows((1, "A", PAST, "", ""))))
+    assert save("/projects/new", **rows((1, "A", date.today(), LATER, ""))).status_code == 302
+    assert save("/projects/new", **rows((1, "A", SOON, "", ""))).status_code == 302
+    # a planned date that has passed since does not stop other changes
+    con.execute("UPDATE projects SET data=json_set(data,'$.auditing_period',?) WHERE id=1", (f"Version 1 - {PAST:%d-%m-%Y}",))
+    assert save("/projects/1/edit", version="1", remarks="x", **rows((1, "A", PAST, "", ""))).status_code == 302
+    assert "in the past" in text(save("/projects/1/edit", version="2", **rows((1, "A", PAST - timedelta(days=1), "", ""))))
+    assert "expected start date of version 2" in text(save("/projects/1/edit", version="2", **rows((1, "A", PAST, "", ""), (2, "B", "", "", ""))))
+
+
+def test_registration_list_follows_the_start_date(browser, add):
+    names = {"TODAY": date.today(), "LATER": LATER, "PASSED": None}
+    for n, d in names.items():
+        add(project_name=n, audit_progress="Not Started" if d else "Audit Started", auditing_period=f"Version 1 - {d or PAST:%d-%m-%Y}")
+    v = browser("vik")
+    due, planned = text(v.get("/projects?view=due")), text(v.get("/projects?view=scheduled"))
+    assert "TODAY" in due and "PASSED" in due and "LATER" not in due and due.index("PASSED") < due.index("TODAY")
+    assert "TODAY" in planned and "LATER" in planned and "PASSED" not in planned and 'class="scheduled' in planned
+    assert "Register with CERT" in text(v.get(f"/calendar?month={LATER:%Y-%m}"))
+
+
+def test_closing_a_project(browser, add, con):
+    pid = add(audit_progress="Audit Started")
+    m, v = browser("mona"), browser("vik")
+    assert "AMBAK number before closing" in text(m.post(f"/projects/{pid}/cert", {"version": "1", "do": "close"}, follow=True))
+    m.post(f"/projects/{pid}/cert", {"version": "1", "number": "AUD1"})
+    m.post(f"/projects/{pid}/edit", {"version": "2", "audit_scope": "https://new.example.com"})
+    assert "Upload the changed details" in text(m.post(f"/projects/{pid}/cert", {"version": "3", "do": "close"}, follow=True))
+    m.post(f"/projects/{pid}/cert", {"version": "3"})
+    assert v.post(f"/projects/{pid}/cert", {"version": "4", "do": "close"}).status_code == 403
+    m.post(f"/projects/{pid}/cert", {"version": "4", "do": "close", "certificate_number": "CERT-9"})
+    d = stored(con, pid)
+    assert (d["ambak_status"], d["overall_status"], d["certificate_status"], d["certificate_number"]) == ("Finalized", "Completed", "Issued", "CERT-9")
+    page = text(v.get("/projects?view=closed"))
+    assert "ACME" in page and 'class="closed' in page and not in_list(v, "at_cert")
+    # a later re-verification opens it again with the same number
+    assert '<option selected value="Added">' in text(m.get(f"/projects/{pid}/edit?reverify=1"))
+
+
+def test_tester_fills_in_report_dates_only(browser, add, uid, con):
+    pid = add(testers=[uid["tara"]], auditor_names="Version 1 - Tara", auditing_period="Version 1 - 01-02-2026")
+    t = browser("tara")
+    page = text(t.get(f"/projects/{pid}/edit"))
+    assert 'name="v_report"' in page and 'name="v_auditors"' not in page and 'name="v_start"' not in page
+    assert t.post(f"/projects/{pid}/edit", {"version": "1", "v_no": "1", "v_report": "2026-02-09"}).status_code == 302
+    assert stored(con, pid)["report_status"] == "Version 1 - 09-02-2026"
+    assert t.post(f"/projects/{pid}/edit", {"version": "2", "v_no": "1", "v_auditors": "Hacked"}).status_code == 403
+    assert t.post(f"/projects/{pid}/edit", {"version": "2", "audit_type_shown": "1", "audit_type": "WEB"}).status_code == 403
 
 
 # ---------- FR11 archive ----------

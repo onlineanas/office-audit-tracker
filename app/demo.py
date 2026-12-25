@@ -47,13 +47,15 @@ def fill(app, count=48):
             if stage >= 2:
                 v["ambak_audit_number"] = f"AUD2026{n:08d}"
                 v["ambak_status"] = "Finalized" if stage >= 5 else "Added"
-            if stage >= 3:
-                a, b = start + timedelta(days=10), start + timedelta(days=17)
-                name = dict((u, f) for u, f, _ in PEOPLE)[who[0]].split()[0]
-                v["auditor_names"] = f"Version 1 - {name}"
-                v["auditing_period"] = f"Version 1 - {a:%d-%m-%Y} to {b:%d-%m-%Y}"
-                if stage >= 4:
-                    v["report_status"] = f"Version 1 - {b + timedelta(days=3):%d-%m-%Y}"
+            a, b = start + timedelta(days=10), start + timedelta(days=17)
+            if stage < 3:       # planned
+                a = date.today() + timedelta(days=rnd.choice([0, 0, 3, 6, 12, 20, 30]))
+                b = a + timedelta(days=7)
+            name = ", ".join(rnd.sample(["Arun", "Divya", "Nikhil"], rnd.choice([1, 2])))
+            v["auditor_names"] = f"Version 1 - {name}"
+            v["auditing_period"] = f"Version 1 - {a:%d-%m-%Y} to {b:%d-%m-%Y}"
+            if stage >= 4:
+                v["report_status"] = f"Version 1 - {b + timedelta(days=3):%d-%m-%Y}"
             if stage == 6:
                 v |= {"certificate_status": "Issued", "certificate_number": f"DEMO/CERT/{n:03d}"}
             clean, errors = model.clean(v)

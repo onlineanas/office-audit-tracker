@@ -9,13 +9,17 @@ from copy import copy
 from datetime import date, datetime
 
 import openpyxl
-from openpyxl.styles import Alignment, Font
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .projects import clean_text
 
 
 MAX_ROWS, MAX_COLS, MAX_UNPACKED = 10_000, 100, 150 * 1024 * 1024
+
+
+# Row colours, the same as --closed, --scheduled and --mark in static/style.css.
+FILLS = {k: PatternFill("solid", fgColor=c) for k, c in {"closed": "D3EDBF", "scheduled": "DCE8F8", "changed": "FFF0A6"}.items()}
 
 
 class ImportProblem(Exception):
@@ -88,8 +92,13 @@ def export(template, model, projects, details=False, local=lambda s: s):
     base = ws.row_dimensions[first].height or 15
     for n, p in enumerate(projects, 1):
         r, need = first + n - 1, 1
+        fill = FILLS.get(model.state(p))
         for c in range(1, ncols + 1):
-            ws.cell(r, c)._style = copy(styles[c])
+            cell = ws.cell(r, c)
+            cell._style = copy(styles[c])
+            colour = FILLS["changed"] if cols.get(c - 1) in p["to_upload"] else fill
+            if colour:
+                cell.fill = colour
         if slno:
             ws.cell(r, slno).value = n
         for c, key in cols.items():
@@ -133,7 +142,7 @@ def table(ws, head, rows, widths):
     ws.append(head)
     for c in ws[1]:
         c.font = Font(name="Calibri", size=11, bold=True)
-        c.fill = openpyxl.styles.PatternFill("solid", fgColor="92D050")
+        c.fill = PatternFill("solid", fgColor="92D050")
         c.alignment = Alignment(vertical="center")
     for r, row in enumerate(rows, 2):
         for c, v in enumerate(row, 1):

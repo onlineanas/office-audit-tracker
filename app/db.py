@@ -103,6 +103,7 @@ def init(folder: Path) -> None:
         if "cert_version" not in {r["name"] for r in con.execute("PRAGMA table_info(projects)")}:  # added in 1.1.0
             con.execute("ALTER TABLE projects ADD COLUMN cert_version INTEGER")         # version last uploaded to CERT
             con.execute("ALTER TABLE projects ADD COLUMN to_upload TEXT NOT NULL DEFAULT '[]'")    # fields changed since then
+            con.execute("ALTER TABLE projects ADD COLUMN start_date TEXT")              # start of the latest version
             con.execute("UPDATE projects SET cert_version=version WHERE json_extract(data,'$.ambak_audit_number') IS NOT NULL")
         con.execute("DELETE FROM imports WHERE created_at < strftime('%s','now') - 86400")
         con.execute("INSERT OR IGNORE INTO meta VALUES('secret', ?)", (secrets.token_hex(32),))

@@ -5,7 +5,7 @@
 <p class="crumb"><a href="{{ url_for('main.projects') }}">Projects</a>{% if p %} / <a href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name }}</a>{% endif %}</p>
 <h1>{{ 'Edit project' if p else 'Add project' }}</h1>
 {% if message %}<p class="flash error" role="alert">{{ message }}</p>{% endif %}
-{% if again %}<p class="flash note">Re-verification: a new version line is started in {% for k in model.version_keys %}{{ model.label(k) }}{{ ' and ' if loop.revindex == 2 else ', ' if not loop.last }}{% endfor %}. Lines you leave empty are not saved.</p>{% endif %}
+{% if again %}<p class="flash note">Re-verification: fill in the new version below. The audit is set to planned and ongoing again; the AMBAK number stays the same. If the scope changed, change it here too.</p>{% endif %}
 {% if errors %}<p class="flash error" role="alert">Not saved yet. Please fix: {% for k in errors %}<a href="#{{ k }}">{{ model.label(k) }}</a>{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
 <form method="post" class="record sections" data-guard>
   {% set last_part = 'Assigned testers' if not model.stages else 'Stage and testers' if 'testers' in allowed else 'Stage' %}
@@ -18,7 +18,12 @@
   {% if p %}<input type="hidden" name="version" value="{{ v.version }}">{% endif %}
   {% for group, fields in groups %}
   {% set mine = fields|selectattr('key', 'in', allowed)|list %}
-  {% if mine %}<fieldset id="part{{ loop.index }}"><legend>{{ group }}</legend>{% if loop.first and 'project_name' in allowed %}<div class="field"><label for="sl-no">Sl No</label><input id="sl-no" value="{{ p.id if p else 'Given when you save' }}" disabled></div>{% endif %}{% for f in mine %}{{ m.field(f, v, errors, suggest, theirs) }}{% endfor %}</fieldset>{% endif %}
+  {% if mine %}<fieldset id="part{{ loop.index }}"><legend>{{ group }}</legend>{% if loop.first and 'project_name' in allowed %}<div class="field"><label for="sl-no">Sl No</label><input id="sl-no" value="{{ p.id if p else 'Given when you save' }}" disabled></div>{% endif %}{% for f in mine %}
+    {% if f.pick %}{{ m.picker(f, v.get(f.key), errors, theirs) }}
+    {% elif f.contact and entry.contact(v.get(f.key)) is not none %}{{ m.person(f, entry.contact(v.get(f.key)), errors, theirs) }}
+    {% elif f.key in entry.VERSIONS and rows is not none %}{% if f.key == 'report_status' %}{{ m.versions([model.by_key.auditor_names, model.by_key.auditing_period, f], rows, allowed, errors, theirs) }}{% endif %}
+    {% else %}{{ m.field(f, v, errors, suggest, theirs) }}{% endif %}
+    {% endfor %}</fieldset>{% endif %}
   {% endfor %}
   {% if model.stages or 'testers' in allowed %}<fieldset id="part-stage"><legend>{{ last_part }}</legend>
     {% if model.stages %}

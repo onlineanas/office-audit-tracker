@@ -78,6 +78,7 @@ def create_app(folder: Path | None = None) -> Flask:
         secret = db.meta(con, "secret")
         first_run(con, folder, log)
         model.load_custom(con)
+        model.fill_start_dates(con)
         model.heading_notes = excel.heading_notes(model)
     finally:
         con.close()

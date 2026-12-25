@@ -1,3 +1,5 @@
+{% macro due(p) %}{% if model.state(p) != 'closed' %}{% set d = p.start_date %}<small class="{{ 'late' if not d or d <= today().isoformat() }}">{{ 'Register on ' ~ d|day if d and d > today().isoformat() else 'Register today' if d == today().isoformat() else 'Register now' }}</small>{% endif %}{% endmacro %}
+
 {% macro token() %}<input type="hidden" name="_token" value="{{ form_token() }}">{% endmacro %}
 
 {% macro stage(s) %}<span class="stage s{{ model.stages.index(s) if s in model.stages else 0 }}">{{ s }}</span>{% endmacro %}
@@ -23,6 +25,71 @@
 
 {% macro status(value) %}<span class="pill {{ 'good' if value in ('Completed', 'Finalized', 'Issued') else 'going' if value in ('Ongoing', 'Audit Started', 'Added') else '' }}">{{ value }}</span>{% endmacro %}
 
+{% macro help(f, errors, theirs) %}
+  <div>
+  <small id="{{ f.key }}-help">{% if errors.get(f.key) %}<span class="err">{{ errors[f.key] }}</span>{% elif f.hint %}{{ f.hint }}{% endif %}</small>
+  {% if f.key in theirs %}<p class="their">Theirs: <span>{{ model.show(f.key, theirs[f.key]) or '(empty)' }}</span></p>{% endif %}
+  </div>
+{% endmacro %}
+
+{% macro box(f, errors, theirs) %}
+<div class="field{{ ' bad' if errors.get(f.key) }}{{ ' clash' if f.key in theirs }}" role="group" id="{{ f.key }}" aria-labelledby="{{ f.key }}-l" aria-describedby="{{ f.key }}-help">
+  <span class="label" id="{{ f.key }}-l">{{ heading(f) }}</span>
+  <input type="hidden" name="{{ f.key }}_shown" value="1">
+  {{ caller() }}
+  {{ help(f, errors, theirs) }}
+</div>
+{% endmacro %}
+
+{# one or more options to tick, and Others with its own text #}
+{% macro picker(f, value, errors, theirs) %}
+{% set chosen, other = entry.picks(f, value) %}
+{% call box(f, errors, theirs) %}
+  <div class="checks">
+    {% for o in f.options %}<label><input type="{{ 'checkbox' if f.pick == 'many' else 'radio' }}" name="{{ f.key }}" value="{{ o }}"{% if o in chosen %} checked{% endif %}>{{ o }}</label>{% endfor %}
+    <label><input type="{{ 'checkbox' if f.pick == 'many' else 'radio' }}" name="{{ f.key }}" value="Others"{% if other or f.key in errors %} checked{% endif %}>Others</label>
+    <input class="other" name="{{ f.key }}_other" value="{{ other }}" placeholder="Write which" aria-label="{{ f.label }}, others" maxlength="200">
+  </div>
+{% endcall %}
+{% endmacro %}
+
+{% macro person(f, who, errors, theirs) %}
+{% call box(f, errors, theirs) %}
+  <div class="person">
+    <input name="{{ f.key }}_name" value="{{ who.name }}" placeholder="Name" aria-label="Representative name" maxlength="120" autocomplete="off">
+    <input name="{{ f.key }}_role" value="{{ who.role }}" placeholder="Role" aria-label="Representative role" maxlength="120" autocomplete="off">
+    <input name="{{ f.key }}_email" type="email" value="{{ who.email }}" placeholder="Email" aria-label="Representative email" maxlength="200" autocomplete="off">
+  </div>
+{% endcall %}
+{% endmacro %}
+
+{# the three version-wise columns as one row per version #}
+{% macro version_row(r, allowed) %}
+<tr>
+  <td>{% if 'auditor_names' in allowed %}<input class="no" name="v_no" value="{{ r.no }}" inputmode="numeric" aria-label="Version number" maxlength="3">{% else %}{{ r.no }}<input type="hidden" name="v_no" value="{{ r.no }}">{% endif %}</td>
+  <td>{% if 'auditor_names' in allowed %}<input name="v_auditors" value="{{ r.auditors }}" placeholder="Name, name" aria-label="Auditors" maxlength="300" autocomplete="off">{% else %}{{ r.auditors }}{% endif %}</td>
+  {% for b, text in (('start', 'Start date'), ('end', 'Completion date')) %}
+  <td>{% if 'auditing_period' in allowed %}<input type="date" name="v_{{ b }}" value="{{ r[b] }}" aria-label="{{ text }}" min="1990-01-01" max="2100-12-31">{% else %}{{ r[b]|day }}{% endif %}</td>
+  {% endfor %}
+  <td><input type="date" name="v_report" value="{{ r.report }}" aria-label="Report date" min="1990-01-01" max="2100-12-31"></td>
+</tr>
+{% endmacro %}
+{% macro versions(fields, rows, allowed, errors, theirs) %}
+<div class="field wide versions" id="versions">
+  <div class="scroll"><table class="entry">
+    <thead><tr><th scope="col">Version</th>
+      {% for f in fields %}<th scope="col" id="{{ f.key }}"{% if f.key == 'auditing_period' %} colspan="2"{% endif %}><span class="label">{{ heading(f) }}</span></th>{% endfor %}</tr>
+      <tr class="parts"><td></td><td></td><td>Start (expected start, if planned)</td><td>Completion</td><td></td></tr></thead>
+    <tbody>{% for r in rows %}{{ version_row(r, allowed) }}{% endfor %}</tbody>
+  </table></div>
+  {% if 'auditor_names' in allowed %}<button type="button" class="link" id="add-version" hidden>Add next version</button>{% endif %}
+  {% for f in fields %}
+  {% if errors.get(f.key) %}<p class="err">{{ errors[f.key] }}</p>{% endif %}
+  {% if f.key in theirs %}<p class="their">Theirs, {{ f.label }}: <span>{{ theirs[f.key] or '(empty)' }}</span></p>{% endif %}
+  {% endfor %}
+</div>
+{% endmacro %}
+
 {% macro field(f, v, errors, suggest, theirs) %}
 {% set k = f.key %}{% set value = v.get(k, '') or '' %}{% set err = errors.get(k) %}
 <div class="field {{ f.type }}{{ ' bad' if err }}{{ ' clash' if k in theirs }}">
@@ -31,7 +98,7 @@
   {% if f.type == 'choice' %}
   <select {{ aria|safe }}>
     <option value=""></option>
-    {% for o in f.options %}<option{% if o == value %} selected{% endif %}>{{ o }}</option>{% endfor %}
+    {% for o in f.options %}<option{% if o == value %} selected{% endif %} value="{{ o }}">{{ 'Planned (Not Started)' if o == 'Not Started' else o }}</option>{% endfor %}
     {% if value and value not in f.options %}<option selected>{{ value }}</option>{% endif %}
   </select>
   {% elif f.type in ('long', 'versions') %}

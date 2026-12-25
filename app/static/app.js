@@ -42,6 +42,32 @@ document.addEventListener("click", e => {
   if (link && !e.target.closest("a,button") && !String(getSelection())) link.click();
 });
 
+// One more row for the next audit version.
+const more = $("#add-version");
+if (more) {
+  const body = $("#versions tbody");
+  const plan = $("#audit_progress");
+  const limit = () => {       // a planned start cannot be in the past; the server checks it too
+    const now = new Date(), today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const boxes = $$("[name=v_start]", body);
+    boxes.forEach((b, i) => {
+      const planned = plan && plan.value === "Not Started" && i === boxes.length - 1 && (!b.defaultValue || b.value !== b.defaultValue);
+      b.min = planned ? today : "1990-01-01";
+    });
+  };
+  more.hidden = false;
+  more.addEventListener("click", () => {
+    const row = body.lastElementChild.cloneNode(true);
+    const next = Math.max(0, ...$$("[name=v_no]", body).map(n => +n.value || 0)) + 1;
+    $$("input", row).forEach(n => { n.value = n.defaultValue = n.name === "v_no" ? next : ""; });
+    body.append(row);
+    $("[name=v_auditors]", row).focus();
+    limit();
+  });
+  $("form[data-guard]").addEventListener("input", limit);
+  limit();
+}
+
 // "Add next version" continues the numbering in the office's own style.
 $$(".add-version").forEach(b => {
   b.hidden = false;

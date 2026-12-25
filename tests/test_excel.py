@@ -2,7 +2,7 @@
 import io
 import zipfile
 from copy import copy
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import openpyxl
 import pytest
@@ -191,3 +191,25 @@ def test_all_office_columns_are_recognised(app):
     ws = openpyxl.load_workbook(TEMPLATE).active
     _, cols, unknown = find_header([[c.value for c in r] for r in ws.iter_rows(max_row=5)], app.config["MODEL"])
     assert len(cols) == 21 and not unknown      # all 22 except Sl No, which is numbered on export
+
+
+def test_planned_is_read_as_the_sheets_not_started(browser, con):
+    m = browser("mona")
+    m.post(upload(m, office_file({**ROW, "audit progress": None}, {**ROW, "ambak audit number": "A2"})).location)
+    r = m.post("/import", {"cells": "Mirox Project Name\tClient Name\tAudit Progress\nNEW/ONE\tC\tplanned\nNEW/TWO\tC\tStarted"})
+    m.post(r.location)
+    assert [x[0] for x in con.execute("SELECT json_extract(data,'$.audit_progress') FROM projects WHERE id>2 ORDER BY id")] == ["Not Started", "Audit Started"]
+
+
+def test_export_colours_closed_scheduled_and_changed(browser, add):
+    add(project_name="PLAIN", audit_progress="Audit Started")
+    add(project_name="CLOSED", ambak_audit_number="1", ambak_status="Finalized")
+    start = datetime.now() + timedelta(days=3)
+    add(project_name="PLANNED", audit_progress="Not Started", auditing_period=f"Version 1 - {start:%d-%m-%Y}")
+    changed = add(project_name="CHANGED", ambak_audit_number="2")
+    browser("mona").post(f"/projects/{changed}/edit", {"version": "1", "audit_scope": "https://new.example.com"})
+    ws, tpl = export(browser("vik")).worksheets[0], openpyxl.load_workbook(TEMPLATE).active
+    colours = [[ws.cell(r, c).fill.fgColor.rgb[-6:] if ws.cell(r, c).fill.fill_type else "" for c in (1, 6, 12, 22)] for r in range(4, 8)]
+    assert colours == [[""] * 4, ["D3EDBF"] * 4, ["DCE8F8"] * 4, ["", "", "FFF0A6", ""]]
+    for r in range(4, 8):       # only the fill is new
+        assert all([x for i, x in enumerate(look(ws.cell(r, c))) if i != 1] == [x for i, x in enumerate(look(tpl.cell(4, c))) if i != 1] for c in range(1, 23))
