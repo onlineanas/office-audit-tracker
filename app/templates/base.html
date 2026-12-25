@@ -9,28 +9,29 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=VERSION) }}">
 <script src="{{ url_for('static', filename='app.js', v=VERSION) }}" defer></script>
 </head>
-<body>
+<body class="{{ 'app' if g.user and not g.user.must_change else 'outside' }}">
 <a class="skip" href="#main">Skip to content</a>
 {% if g.user and not g.user.must_change %}
-<header class="top">
-  <a class="brand" href="{{ url_for('main.projects') }}"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="22" height="22">Audit Tracker</a>
+<header class="side">
+  <a class="brand" href="{{ url_for('main.projects') }}"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="28" height="28">Audit Tracker</a>
   <nav aria-label="Main">
     {% set here = request.endpoint or '' %}
-    {% macro nav(end, text, match) %}<a href="{{ url_for('main.' ~ end) }}"{% if here in match %} aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
-    {{ nav('projects', 'Projects', ['main.projects', 'main.project', 'main.edit_project', 'main.new_project']) }}
-    {{ nav('calendar', 'Calendar', ['main.calendar']) }}
-    {% if is_manager() %}{{ nav('import_start', 'Import', ['main.import_start', 'main.import_check']) }}{% endif %}
+    {% macro nav(end, text, icon, match) %}<a href="{{ url_for('main.' ~ end) }}"{% if here in match %} aria-current="page"{% endif %}>{{ m.icon(icon) }}{{ text }}</a>{% endmacro %}
+    {{ nav('projects', 'Projects', 'projects', ['main.projects', 'main.project', 'main.edit_project', 'main.new_project']) }}
+    {{ nav('calendar', 'Calendar', 'calendar', ['main.calendar']) }}
+    {% if is_manager() %}{{ nav('import_start', 'Import', 'import', ['main.import_start', 'main.import_check']) }}{% endif %}
     {% if is_admin() %}
-    {{ nav('activity', 'Activity', ['main.activity']) }}
-    {{ nav('users', 'Users', ['main.users', 'main.user_action']) }}
-    {{ nav('fields', 'Fields', ['main.fields', 'main.field_action']) }}
-    {{ nav('system', 'System', ['main.system']) }}
+    <span class="part">Admin</span>
+    {{ nav('activity', 'Activity', 'activity', ['main.activity']) }}
+    {{ nav('users', 'Users', 'users', ['main.users', 'main.user_action']) }}
+    {{ nav('fields', 'Fields', 'fields', ['main.fields', 'main.field_action']) }}
+    {{ nav('system', 'System', 'system', ['main.system']) }}
     {% endif %}
   </nav>
   <details class="menu me">
-    <summary>{{ g.user.full_name }}</summary>
+    <summary><span class="face" aria-hidden="true">{% for w in g.user.full_name.split()[:2] %}{{ w[0]|upper }}{% endfor %}</span><span>{{ g.user.full_name }}<small>{{ ROLES[g.user.role] }}</small></span></summary>
     <div>
-      <p>{{ g.user.username }}, {{ ROLES[g.user.role]|lower }}</p>
+      <p>Signed in as {{ g.user.username }}</p>
       <a href="{{ url_for('main.password') }}">Change password</a>
       <form method="post" action="{{ url_for('main.logout') }}">{{ m.token() }}<button>Sign out</button></form>
     </div>

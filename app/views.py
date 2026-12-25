@@ -9,17 +9,17 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for
+from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, send_file, url_for
 
 from . import auth, backup, excel
 from .auth import is_admin, is_manager, role_required
 from .config import save_config
 from .db import meta, now, set_meta, tx
-from .projects import Conflict, Duplicate, clean_text, mark_seen, tester_names
+from .projects import NUMBER, Conflict, Duplicate, clean_text, mark_seen, tester_names
 
 bp = Blueprint("main", __name__)
 OPEN = {"main.login", "main.healthz", "main.certificate", "static"}
-PAGE = 50
+PAGE = 100
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -44,10 +44,14 @@ def get_project(pid):
                        "JOIN users c ON c.id=p.created_by JOIN users u ON u.id=p.updated_by WHERE p.id=?", (pid,)).fetchone()
     if not row or (row["archived"] and not is_admin()):
         abort(404)
-    p = {**dict(row), "data": json.loads(row["data"])}
+    p = {**dict(row), "data": json.loads(row["data"]), "to_upload": json.loads(row["to_upload"])}
     p["tester_ids"] = {r[0] for r in g.db.execute("SELECT user_id FROM project_testers WHERE project_id=?", (pid,))}
     p["testers"] = tester_names(g.db, pid)
     return p
+
+
+def every_key():
+    return {f["key"] for f in M().fields} | {"testers"} | ({"stage"} if M().stages else set())
 
 
 def editable(p):
@@ -55,7 +59,7 @@ def editable(p):
     if p["archived"]:
         return set()
     if is_manager():
-        return {f["key"] for f in M().fields} | {"stage", "testers"}
+        return every_key()
     if g.user["role"] == "tester" and g.user["id"] in p["tester_ids"]:
         return M().tester_keys
     return set()
@@ -146,6 +150,8 @@ def home():
 @bp.get("/projects")
 def projects():
     args = request.args.to_dict()
+    if not args.get("sort"):        # the same order as the Excel sheet
+        args.update(sort="id", dir="asc")
     today = date.today()
     try:
         page = max(1, min(int(args.get("page", 1)), 100_000))
@@ -157,7 +163,9 @@ def projects():
     pages = max(1, -(-total // PAGE))
     page = min(page, pages)
     rows = M().search(g.db, g.user, args, today, PAGE, (page - 1) * PAGE)
-    views = [("", "All"), ("new", "New to you"), ("overdue", "Overdue"), ("week", "Due in 7 days")]
+    views = [("", "All"), ("new", "New to you")]
+    if "due_date" in M().by_key:
+        views += [("overdue", "Overdue"), ("week", "Due in 7 days")]
     if g.user["role"] != "viewer":
         views.insert(1, ("mine", "Assigned to me"))
     if is_admin():
@@ -168,13 +176,23 @@ def projects():
     recent = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def link(**kw):
-        merged = {**{k: v for k, v in args.items() if k in LIST_ARGS and k != "page"}, **kw}
+        merged = {**{k: v for k, v in args.items() if k in LIST_ARGS and k not in ("page", "cols")}, **kw}
         return url_for("main.projects", **{k: v for k, v in merged.items() if v})
-    return render_template("projects.html", rows=rows, total=total, page=page, pages=pages, args=args, link=link,
-                           views=views, counts=counts, stages=M().stage_counts(g.db, g.user, args, today), people=people(False),
-                           recent=recent, wide=args.get("cols") == "all", per_page=PAGE,
+    short = short_view(args)
+    page_html = render_template("projects.html", rows=rows, total=total, page=page, pages=pages, args=args, link=link,
+                           views=views, counts=counts, stages=M().stage_counts(g.db, g.user, args, today) if M().stages else [],
+                           uploads=M().upload_counts(g.db), people=people(False),
+                           recent=recent, wide=not short, per_page=PAGE,
                            any_projects=total or g.db.execute("SELECT 1 FROM projects WHERE archived=0").fetchone(),
-                           sheet=[f for f in M().fields if f["key"] != "project_name"], steps=first_steps())
+                           steps=first_steps())
+    resp = make_response(page_html)
+    if args.get("cols") in ("short", "excel"):      # remember the choice on this computer
+        auth.set_cookie(resp, "list_view", args["cols"], max_age=400 * 86400)
+    return resp
+
+
+def short_view(args):
+    return (args.get("cols") or request.cookies.get("list_view")) == "short"
 
 
 def first_steps():
@@ -213,7 +231,7 @@ def suggestions():
 
 
 def form_page(p, values, errors, status=200, **extra):
-    allowed = editable(p) if p else {f["key"] for f in M().fields} | {"stage", "testers"}
+    allowed = editable(p) if p else every_key()
     return render_template("form.html", p=p, v=values, errors=errors, allowed=allowed, people=people(),
                            suggest=suggestions(), **{"theirs": {}, "message": None, **extra}), status
 
@@ -229,11 +247,12 @@ def picked_testers():
 @role_required("admin", "manager")
 def new_project():
     if request.method == "GET":
-        return form_page(None, {"stage": M().stages[0], "entry_date": date.today().isoformat(), "tester_ids": set()}, {})
+        return form_page(None, {"stage": (M().stages or [""])[0], "entry_date": date.today().isoformat(), "tester_ids": set(),
+                                "ambak_status": "Not Included"}, {})
     values, errors = M().clean(request.form)
-    stage = request.form.get("stage", "")
+    stage = request.form.get("stage", "") if M().stages else ""
     ids, ok = picked_testers()
-    if stage not in M().stages:
+    if M().stages and stage not in M().stages:
         errors["stage"] = "Choose a stage."
     if not ok:
         errors["testers"] = "One of the chosen testers is no longer available."
@@ -289,7 +308,8 @@ def edit_project(pid):
         abort(403)
     current = {**p["data"], "stage": p["stage"], "tester_ids": p["tester_ids"], "version": p["version"]}
     if request.method == "GET":
-        return form_page(p, current, {})
+        again = request.args.get("reverify") and set(M().version_keys) <= allowed
+        return form_page(p, M().next_version(current) if again else current, {}, again=again)
     known = {f["key"] for f in M().fields} | {"stage", "testers"}
     if (set(request.form) & known) - allowed:
         log_event("Not allowed", f"#{pid}: tried to change {', '.join(sorted((set(request.form) & known) - allowed))}")
@@ -298,6 +318,8 @@ def edit_project(pid):
         abort(400, "This form is incomplete. Reload the page and try again.")
     # Only what the form sent is changed, so a partial form can never blank other fields.
     values, errors = M().clean(request.form, set(request.form) & allowed)
+    for k in set(M().version_keys) & set(values):       # a version line that was started and left empty
+        values[k] = re.sub(r"(?i)(?:^|\n)version \d+ *-?$", "", values[k])
     for k in [k for k in errors if p["data"].get(k) and values[k] == p["data"][k]]:
         del errors[k]       # an old value that is no longer offered may stay as it is
     ids = None
@@ -347,6 +369,33 @@ def set_stage(pid):
     if M().update(g.db, g.user, pid, p["version"], {"stage": stage}):
         log_event("Moved project", f"#{pid}: {p['stage']} → {stage}")
         flash(f"Moved to {stage}.")
+    return redirect(url_for("main.project", pid=pid))
+
+
+@bp.post("/projects/<int(max=2147483647):pid>/cert")
+@role_required("admin", "manager")
+def cert(pid):
+    """Record the AMBAK number of a new project, or that later changes were uploaded too."""
+    p = get_project(pid)
+    if p["archived"] or not request.form.get("version", "").isdecimal() or len(request.form["version"]) > 9:
+        abort(400, "Reload the page and try again.")
+    version, number = int(request.form["version"]), ""
+    if not p["data"].get(NUMBER):
+        number, error = M().clean_value(M().by_key[NUMBER], request.form.get("number"))
+        if not number or error:
+            flash(error or "Type the AMBAK number first.", "error")
+            return redirect(url_for("main.project", pid=pid))
+        try:
+            M().update(g.db, g.user, pid, version, {NUMBER: number})
+        except (Duplicate, Conflict) as exc:
+            log_event("Project not saved", f"#{pid} AMBAK number", "failed")
+            flash(f"Project {exc.pid} already has this number." if isinstance(exc, Duplicate) else "Someone else just entered a number.", "error")
+            return redirect(url_for("main.project", pid=pid))
+        log_event("Entered AMBAK number", f"#{pid}: {number}")
+        flash("AMBAK number saved.")
+    elif M().uploaded(g.db, g.user, pid, version):
+        log_event("Marked as uploaded to CERT", f"#{pid}")
+        flash("Marked as uploaded to CERT.")
     return redirect(url_for("main.project", pid=pid))
 
 
@@ -440,7 +489,8 @@ def import_check(iid):
     counts = {s: sum(r["status"] == s for r in rows) for s in ("ok", "bad", "duplicate")}
     if request.method == "GET":
         rows = sorted(rows, key=lambda r: ("bad", "duplicate", "ok").index(r["status"]))
-        return render_template("import_check.html", data=data, rows=rows[:300], counts=counts, total=len(rows))
+        return render_template("import_check.html", data=data, rows=rows[:300], counts=counts, total=len(rows),
+                               cols=[f for f in M().sheet if f["label"] in data["columns"]])
     added = late = 0
     with tx(g.db):
         if not g.db.execute("DELETE FROM imports WHERE id=?", (iid,)).rowcount:

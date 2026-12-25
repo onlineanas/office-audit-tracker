@@ -1,3 +1,4 @@
+import json
 import re
 import sys
 from pathlib import Path
@@ -7,6 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import auth, create_app, db  # noqa: E402
+from app.config import APP_DIR  # noqa: E402
 
 PW = "correct-horse-42"
 BASE = "https://localhost"
@@ -47,8 +49,16 @@ def folder(tmp_path):
     return tmp_path
 
 
+STAGES = ["Proposal", "Work order", "Assigned", "Testing", "Report", "Delivered", "Closed"]
+
+
 @pytest.fixture
-def app(folder):
+def app(folder, request):
+    if request.node.get_closest_marker("stages"):
+        spec = json.loads((APP_DIR / "fields.json").read_text(encoding="utf-8"))
+        for f in spec["fields"]:
+            f.pop("hidden", None)
+        (folder / "fields.json").write_text(json.dumps({**spec, "stages": STAGES}), encoding="utf-8")
     app = create_app(folder)
     con = db.connect(folder)
     with db.tx(con):

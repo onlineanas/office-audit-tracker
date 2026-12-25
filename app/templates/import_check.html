@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Check import{% endblock %}
+{% block width %}full{% endblock %}
 {% block body %}
 <p class="crumb"><a href="{{ url_for('main.import_start') }}">Import</a></p>
 <h1>Check before importing</h1>
@@ -9,13 +10,13 @@
 <form method="post" class="savebar">{{ m.token() }}
   {% if counts.ok %}<button class="main">Import {{ counts.ok }} project{{ 's' if counts.ok != 1 }}</button>{% endif %}<a href="{{ url_for('main.import_start') }}">Cancel</a></form>
 <div class="scroll" tabindex="0" role="region" aria-label="Rows">
-<table class="list">
-  <thead><tr><th scope="col">Row</th><th scope="col">Result</th><th scope="col">Project</th><th scope="col">Client</th><th scope="col">Date & month</th><th scope="col">Starting stage</th><th scope="col">Notes</th></tr></thead>
+<table class="list sheet">
+  <thead><tr><th scope="col">Row</th><th scope="col">Result</th>{% for f in cols %}<th scope="col">{{ m.heading(f) }}</th>{% endfor %}{% if model.stages %}<th scope="col">Starting Stage</th>{% endif %}</tr></thead>
   <tbody>{% for r in rows %}<tr class="{{ r.status }}">
-    <td class="num">{{ r.row }}</td><td>{{ {'ok': 'Ready', 'bad': 'Problem', 'duplicate': 'Skipped'}[r.status] }}</td>
-    <td>{{ r['values'].project_name }}</td><td>{{ r['values'].client_name }}</td><td>{{ r['values'].entry_date|day }}</td><td>{{ r.stage }}</td>
-    <td>{% for e in r.errors %}<div class="{{ 'err' if r.status == 'bad' }}">{{ e }}</div>{% endfor %}{% for n in r.notes %}<div>{{ n }}</div>{% endfor %}</td></tr>{% endfor %}</tbody>
+    <td class="num">{{ r.row }}</td>
+    <td class="long">{{ {'ok': 'Ready', 'bad': 'Problem', 'duplicate': 'Skipped'}[r.status] }}{% for e in r.errors %}<div class="{{ 'err' if r.status == 'bad' }}">{{ e }}</div>{% endfor %}{% for n in r.notes %}<div>{{ n }}</div>{% endfor %}</td>
+    {% for f in cols %}<td class="{{ f.type }}">{{ model.show(f.key, r['values'].get(f.key)) }}</td>{% endfor %}{% if model.stages %}<td>{{ r.stage }}</td>{% endif %}</tr>{% endfor %}</tbody>
 </table></div>
 {% if total > rows|length %}<p class="quiet">The first {{ rows|length }} of {{ total }} rows are shown, problems first.</p>{% endif %}
-<p class="quiet">Dates are read day first. The starting stage is worked out from overall status, report dates, audit progress and PO number, and you can change it later.</p>
+<p class="quiet">Dates are read day first.{% if model.stages %} The starting stage is worked out from the row, and you can change it later.{% endif %}</p>
 {% endblock %}

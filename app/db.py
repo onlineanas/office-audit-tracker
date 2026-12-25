@@ -100,6 +100,10 @@ def init(folder: Path) -> None:
         con.executescript(SCHEMA)
         if "temp_until" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:     # added in 1.1.0
             con.execute("ALTER TABLE users ADD COLUMN temp_until REAL")
+        if "cert_version" not in {r["name"] for r in con.execute("PRAGMA table_info(projects)")}:  # added in 1.1.0
+            con.execute("ALTER TABLE projects ADD COLUMN cert_version INTEGER")         # version last uploaded to CERT
+            con.execute("ALTER TABLE projects ADD COLUMN to_upload TEXT NOT NULL DEFAULT '[]'")    # fields changed since then
+            con.execute("UPDATE projects SET cert_version=version WHERE json_extract(data,'$.ambak_audit_number') IS NOT NULL")
         con.execute("DELETE FROM imports WHERE created_at < strftime('%s','now') - 86400")
         con.execute("INSERT OR IGNORE INTO meta VALUES('secret', ?)", (secrets.token_hex(32),))
     finally:

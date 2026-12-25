@@ -28,6 +28,7 @@ def fill(app, count=48):
             ids[name], _ = auth.create_user(con, name, full, role, PASSWORD)
             con.execute("UPDATE users SET must_change=0 WHERE id=?", (ids[name],))
         boss = con.execute("SELECT * FROM users WHERE username='meera'").fetchone()
+        again = []
         for n in range(1, count + 1):
             client, sector, address = rnd.choice(CLIENTS)
             stage = rnd.choices(range(7), [2, 3, 3, 6, 4, 2, 4])[0]
@@ -58,7 +59,13 @@ def fill(app, count=48):
             clean, errors = model.clean(v)
             if errors:
                 raise RuntimeError(errors)
-            model.add(con, boss, clean, model.stages[stage], [ids[w] for w in who])
+            pid = model.add(con, boss, clean, model.stages[stage] if model.stages else "", [ids[w] for w in who])
+            if n in (6, 13, 27) and clean.get("auditing_period"):       # a few re-verifications waiting for an upload
+                again.append((pid, clean))
+    for pid, v in again:
+        c = date.today() + timedelta(days=4)
+        model.update(con, boss, pid, 1, {"auditor_names": f"{v['auditor_names']}\nVersion 2 - Divya",
+                                         "auditing_period": f"{v['auditing_period']}\nVersion 2 - {c:%d-%m-%Y} to {c + timedelta(days=5):%d-%m-%Y}"})
     con.close()
     print(f"Added {count} made-up projects and these users: {', '.join(p[0] for p in PEOPLE)}. Password for all: {PASSWORD}\n"
           "Do not use this data folder for real work.")

@@ -24,14 +24,14 @@ def test_nothing_opens_without_signing_in(browser, add, con):
         r = b.get(url)
         assert r.status_code == 302 and "/login" in r.location, url
     token = b.token("/login")
-    for url in [*POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/seen", "/logout"]:
+    for url in [*POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/1/cert", "/projects/seen", "/logout"]:
         assert "/login" in b.post(url, token=token).location, url
     assert con.execute("SELECT COUNT(*) FROM activity WHERE outcome='blocked' AND event='Sign-in needed'").fetchone()[0] >= 20
 
 
 def test_every_route_is_covered_by_a_check(app):
     """A new page must be listed here, so nobody forgets its permission test."""
-    known = {re.sub(r"\d+|abc", "#", u) for u in [*ALL, *STAFF, *ADMIN, *POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/seen",
+    known = {re.sub(r"\d+|abc", "#", u) for u in [*ALL, *STAFF, *ADMIN, *POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/1/cert", "/projects/seen",
              "/logout", "/", "/login", "/certificate", "/healthz"]}
     rules = {re.sub(r"<any\((.+?)\):\w+>", lambda m: m[1].split(",")[0], r.rule) for r in app.url_map.iter_rules() if r.endpoint != "static"}
     assert {re.sub(r"<.+?>", "#", r) for r in rules} <= known
@@ -50,6 +50,7 @@ def test_roles_are_enforced_on_the_server(browser, add, name):
 
 
 @pytest.mark.parametrize("name,own,other", [("boss", 302, 302), ("mona", 302, 302), ("tara", 302, 403), ("vik", 403, 403)])
+@pytest.mark.stages
 def test_who_may_change_a_project(browser, add, uid, con, name, own, other):
     """The whole permission table of section 3, for a project assigned to tara and one that is not."""
     b = browser(name)
@@ -187,20 +188,21 @@ def test_script_injection_is_escaped_everywhere(browser, add, uid):
 
 
 # ---------- forged requests ----------
+@pytest.mark.stages
 def test_posts_need_the_form_token(browser, add, con):
     add()
     b = browser("boss")
     for token in (None, "0" * 64, "é", browser("mona").token()):
-        for url in ("/projects/1/stage", "/users", "/system/backup", "/logout"):
+        for url in ("/projects/1/stage", "/projects/1/cert", "/users", "/system/backup", "/logout"):
             assert b.post(url, {"stage": "Closed"}, token=token).status_code == 400
     assert con.execute("SELECT stage FROM projects").fetchone()[0] == "Proposal"
     assert browser().post("/login", {"username": "boss", "password": PW}, token=None).status_code == 400
-    assert con.execute("SELECT COUNT(*) FROM activity WHERE event='Form refused' AND outcome='blocked'").fetchone()[0] == 17
+    assert con.execute("SELECT COUNT(*) FROM activity WHERE event='Form refused' AND outcome='blocked'").fetchone()[0] == 21
 
 
 def test_get_never_changes_projects(browser, add):
     add()
-    for url in ("/projects/1/stage", "/projects/1/archive", "/logout", "/system/backup", "/users/1/reset"):
+    for url in ("/projects/1/stage", "/projects/1/cert", "/projects/1/archive", "/logout", "/system/backup", "/users/1/reset"):
         assert browser("boss").get(url).status_code == 405
 
 

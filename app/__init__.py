@@ -11,7 +11,7 @@ from flask import Flask, g, redirect, render_template, request, url_for
 from markupsafe import Markup, escape
 from werkzeug.exceptions import HTTPException
 
-from . import activity, auth, db
+from . import activity, auth, db, excel
 from .config import VERSION, data_dir, load_config, load_fields, template_path
 from .dates import show_date
 from .projects import Model
@@ -78,6 +78,7 @@ def create_app(folder: Path | None = None) -> Flask:
         secret = db.meta(con, "secret")
         first_run(con, folder, log)
         model.load_custom(con)
+        model.heading_notes = excel.heading_notes(model)
     finally:
         con.close()
     app.config.update(
@@ -125,7 +126,7 @@ def create_app(folder: Path | None = None) -> Flask:
         if g.get("new_device"):
             auth.set_cookie(resp, activity.DEVICE_COOKIE, g.device_id, max_age=400 * 86400)
         h = resp.headers
-        h["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        h["Content-Security-Policy"] = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "
                                         "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         h["X-Frame-Options"] = "DENY"
         h["X-Content-Type-Options"] = "nosniff"

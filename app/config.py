@@ -22,7 +22,8 @@ DEFAULTS = {
 
 FIELD_TYPES = {"text", "long", "date", "choice", "suggest", "versions"}
 CORE_FIELDS = {"project_name", "project_code", "client_name", "audit_type", "overall_status",
-               "audit_progress", "report_status", "po_number", "due_date"}
+               "audit_progress", "report_status", "po_number", "auditor_names", "auditing_period",
+               "ambak_audit_number", "ambak_status"}
 
 
 class ConfigError(Exception):
@@ -77,8 +78,9 @@ def load_fields(folder: Path):
         path = APP_DIR / "fields.json"
     spec = _read_json(path)
     stages, fields = spec.get("stages"), spec.get("fields")
-    if not stages or not fields:
-        raise ConfigError(f"{path}: 'stages' and 'fields' are both needed")
+    if not isinstance(stages, list) or not fields:
+        raise ConfigError(f"{path}: 'stages' (may be empty) and 'fields' are both needed")
+    fields = [f for f in fields if not f.get("hidden")]
     seen = set()
     for f in fields:
         key = f.get("key", "")

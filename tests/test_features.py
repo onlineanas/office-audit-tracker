@@ -1,13 +1,15 @@
 """FR1 to FR11, plus fields added in the app and error handling."""
 import json
 import re
+from html import unescape
 from datetime import date, timedelta
 
+import openpyxl
 import pytest
 from conftest import PW, text
 
-from app import create_app, dates
-from app.config import ConfigError
+from app import create_app, dates, db
+from app.config import APP_DIR, ConfigError
 
 
 # ---------- FR1 users ----------
@@ -71,6 +73,7 @@ def test_add_and_edit(browser, add):
     ({"entry_date": "31-02-2026"}, "is not a date"), ({"due_date": "soon"}, "is not a date"),
     ({"overall_status": "Maybe"}, "is not one of"), ({"stage": "Flying"}, "Choose a stage"),
     ({"project_name": "x" * 301}, "Too long"), ({"testers": "9999"}, "no longer available")])
+@pytest.mark.stages
 def test_invalid_values_are_refused_and_typing_is_kept(browser, con, bad, msg):
     r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal", "remarks": "keep me", **bad})
     assert r.status_code == 400 and msg in text(r) and "keep me" in text(r)
@@ -119,6 +122,7 @@ def test_unusual_but_valid_text_is_kept(browser, con, value):
     assert m.get("/export").status_code == 200
 
 
+@pytest.mark.stages
 def test_every_date_field_refuses_nonsense(browser, app):
     m = browser("mona")
     for f in (f for f in app.config["MODEL"].fields if f["type"] == "date"):
@@ -128,6 +132,7 @@ def test_every_date_field_refuses_nonsense(browser, app):
 
 
 # ---------- FR3 search ----------
+@pytest.mark.stages
 def test_search_finds_only_matches(browser, add, uid):
     add(project_name="ALPHA/WEB", project_code="C-100", entry_date="2026-08-12")
     add(project_name="BETA/API", testers=[uid["tara"]], stage="Testing", remarks="100% done_now")
@@ -156,6 +161,30 @@ def test_every_sort_and_odd_parameters_work(browser, add, app):
             assert v.get(f"/projects?sort={key}&dir={d}").status_code == 200
     for q in ("page=0", "page=-4", "page=abc", "page=99999999999999999999", "tester=abc", "tester=99999999999999999999999", "stage=zz", "view=zz", "cols=all"):
         assert v.get("/projects?" + q).status_code == 200
+
+
+def test_list_form_and_project_page_follow_the_excel_sheet(browser, add):
+    """Every office column, in the sheet's order and wording, also when it is empty."""
+    ws = openpyxl.load_workbook(APP_DIR / "export_template.xlsx").active
+    office = [" ".join(str(c.value).split()) for c in ws[3]]
+    assert len(office) == 22
+
+    def shown(html, pattern):
+        return [" ".join(unescape(re.sub("<.*?>", "", h)).replace(" needed", "").replace("↑", "").split()) for h in re.findall(pattern, html, re.S)]
+    m = browser("mona")
+    assert shown(text(m.get("/projects?cols=excel")), r"<th scope=\"col\".*?</th>")[:22] == office      # even with no projects
+    pid = add()
+    assert shown(text(m.get("/projects")), r"<th scope=\"col\".*?</th>")[:22] == office
+    assert shown(text(m.get(f"/projects/{pid}")), r"<dt>(.*?)</dt>") == office
+    assert shown(text(m.get("/projects/new")), r"<label for=.*?</label>") == office
+
+
+def test_short_list_is_remembered(browser, add):
+    add()
+    m = browser("mona")
+    assert "Certificate Status" not in text(m.get("/projects?cols=short"))
+    assert "Certificate Status" not in text(m.get("/projects"))
+    assert "Certificate Status" in text(m.get("/projects?cols=excel")) and "Certificate Status" in text(m.get("/projects"))
 
 
 # ---------- FR4 history ----------
@@ -197,11 +226,12 @@ def test_recent_changes_are_marked(browser, add):
 
 
 # ---------- FR6 calendar ----------
+@pytest.mark.stages
 def test_calendar_puts_dates_on_the_right_day(browser, add):
     pid = add(work_order_date="2026-03-05", due_date="2026-03-20", auditing_period="Version 2 - 10-03-2026 to- 12-03-2026",
               report_status="Version 2 - 15-03-2026")
     page = text(browser("vik").get("/calendar?month=2026-03"))
-    for day, label in (("05", "Work order"), ("20", "Due"), ("10", "V2 audit starts"), ("12", "V2 audit ends"), ("15", "V2 report")):
+    for day, label in (("05", "Work Order"), ("20", "Due"), ("10", "V2 audit starts"), ("12", "V2 audit ends"), ("15", "V2 report")):
         cell = page.split(f'datetime="2026-03-{day}"')[1].split("</td>")[0]
         assert label in cell and f"/projects/{pid}" in cell
     assert "ACME" not in text(browser("vik").get("/calendar?month=2026-05"))
@@ -220,6 +250,7 @@ def test_dates_are_day_first():
 
 
 # ---------- roles and workflow ----------
+@pytest.mark.stages
 def test_tester_updates_only_own_projects_and_fields(browser, add, uid):
     mine, other = add(testers=[uid["tara"]]), add(testers=[uid["theo"]])
     t = browser("tara")
@@ -264,6 +295,7 @@ def test_shared_project_code_is_pointed_out(browser, add):
     assert f"also used by project {first}" in text(m.get(f"/projects/{pid}"))
 
 
+@pytest.mark.stages
 def test_overdue_and_due_soon_lists(browser, add):
     add(project_name="LATE", due_date=(date.today() - timedelta(days=1)).isoformat())
     add(project_name="SOON", due_date=(date.today() + timedelta(days=3)).isoformat())
@@ -272,6 +304,81 @@ def test_overdue_and_due_soon_lists(browser, add):
     page = text(v.get("/projects?view=overdue"))
     assert "LATE" in page and "SOON" not in page and "DONE" not in page
     assert "SOON" in text(v.get("/projects?view=week"))
+
+
+# ---------- uploads to CERT ----------
+def in_list(b, view):
+    return "ACME" in text(b.get(f"/projects?view={view}"))
+
+
+def test_new_project_waits_for_its_ambak_number(browser, add, con):
+    pid = add(ambak_status="Not Included")
+    m, v = browser("mona"), browser("vik")
+    assert in_list(v, "to_register") and not in_list(v, "to_update") and not in_list(v, "at_cert")
+    assert m.post(f"/projects/{pid}/cert", {"version": "1", "number": " "}, follow=True).status_code == 200
+    assert in_list(v, "to_register")
+    m.post(f"/projects/{pid}/cert", {"version": "1", "number": "AUD9"})
+    data = json.loads(con.execute("SELECT data FROM projects").fetchone()[0])
+    assert (data["ambak_audit_number"], data["ambak_status"]) == ("AUD9", "Added")
+    assert in_list(v, "at_cert") and not in_list(v, "to_register")
+    assert "<ins>AUD9</ins>" in text(m.get(f"/projects/{pid}"))
+    other = add(project_name="OTHER")
+    assert f"Project {pid} already has this number" in text(m.post(f"/projects/{other}/cert", {"version": "1", "number": "aud9"}, follow=True))
+
+
+def test_changes_stay_marked_until_uploaded_to_cert(browser, add, con):
+    pid = add(ambak_audit_number="AUD1", auditor_names="Version 1 - Tara")
+    m, v = browser("mona"), browser("vik")
+    m.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "internal note"})
+    assert in_list(v, "at_cert")                                # remarks are not sent to CERT
+    m.post(f"/projects/{pid}/edit", {"version": "2", "auditor_names": "Version 1 - Tara\nVersion 2 - Theo"})
+    for _ in range(2):                                          # opening the project does not clear it
+        assert 'class="versions changed"' in text(v.get(f"/projects/{pid}"))
+        assert 'class="versions changed"' in text(v.get("/projects?view=to_update"))
+    m.post(f"/projects/{pid}/edit", {"version": "3", "auditor_names": "Version 1 - Tara"})
+    assert in_list(v, "at_cert")                                # put back as it was
+    m.post(f"/projects/{pid}/edit", {"version": "4", "auditor_names": "Version 1 - Tara\nVersion 2 - Theo"})
+    m.post(f"/projects/{pid}/edit", {"version": "5", "client_name": "Changed while uploading"})
+    m.post(f"/projects/{pid}/cert", {"version": "5"})           # the page showed version 5
+    assert json.loads(con.execute("SELECT to_upload FROM projects").fetchone()[0]) == ["client_name"]
+    m.post(f"/projects/{pid}/cert", {"version": "7"})
+    assert in_list(v, "at_cert") and "marked it as uploaded to CERT" in text(v.get(f"/projects/{pid}"))
+    for bad in ("", "x", "-1", "9999999999"):
+        assert m.post(f"/projects/{pid}/cert", {"version": bad}).status_code == 400
+
+
+def test_only_staff_who_manage_may_record_an_upload(browser, add, uid):
+    pid = add(testers=[uid["tara"]])
+    for name in ("tara", "vik"):
+        assert browser(name).post(f"/projects/{pid}/cert", {"version": "1", "number": "X"}).status_code == 403
+    assert "Save number" not in text(browser("tara").get(f"/projects/{pid}"))
+
+
+def test_reverification_starts_the_next_version(browser, add, con):
+    pid = add(ambak_audit_number="AUD1", auditor_names="Version 1 - Tara", auditing_period="Version 1 - 01-02-2026 to 05-02-2026")
+    m = browser("mona")
+    page = text(m.get(f"/projects/{pid}/edit?reverify=1"))
+    assert page.count("Version 2 - ") == 3 and "Version 1 - Tara\nVersion 2 - " in page
+    m.post(f"/projects/{pid}/edit", {"version": "1", "auditor_names": "Version 1 - Tara\r\nVersion 2 - Theo",
+                                     "auditing_period": "Version 1 - 01-02-2026 to 05-02-2026\r\nVersion 2 - ", "report_status": "Version 2 - "})
+    assert json.loads(con.execute("SELECT to_upload FROM projects").fetchone()[0]) == ["auditor_names"]
+
+
+def test_imported_rows_with_a_number_are_already_at_cert(app, con):
+    boss = con.execute("SELECT * FROM users WHERE username='boss'").fetchone()
+    model = app.config["MODEL"]
+    with db.tx(con):
+        model.add(con, boss, {"project_name": "A", "ambak_audit_number": "1"}, "", action="imported")
+        model.add(con, boss, {"project_name": "B"}, "", action="imported")
+    assert model.upload_counts(con) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1}
+
+
+def test_stages_are_off_unless_switched_on(browser, add):
+    pid = add(testers=[])
+    b = browser("boss")
+    assert b.post(f"/projects/{pid}/stage", {"stage": "Testing"}).status_code == 403
+    for url in ("/projects", "/projects?cols=short", f"/projects/{pid}", "/projects/new"):
+        assert not re.search(r"Stage|Due Date|Proposal", text(b.get(url))), url
 
 
 # ---------- FR11 archive ----------
@@ -339,6 +446,7 @@ def test_added_fields_survive_a_restart(browser, folder):
 
 
 # ---------- errors ----------
+@pytest.mark.stages
 def test_error_pages_are_friendly(browser, add):
     b = browser("boss")
     assert b.get("/projects/999").status_code == 404 and b.get("/nope").status_code == 404

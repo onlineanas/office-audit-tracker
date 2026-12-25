@@ -5,6 +5,7 @@ from copy import copy
 from datetime import datetime
 
 import openpyxl
+import pytest
 from conftest import text
 
 from app.config import APP_DIR
@@ -55,6 +56,7 @@ def test_template_holds_no_office_data():
         assert b"lastModifiedBy" not in z.read("docProps/core.xml")
 
 
+@pytest.mark.stages
 def test_import_then_export_gives_the_same_sheet(browser):
     m = browser("mona")
     r = upload(m, office_file(ROW, {**ROW, "ambak audit number": "AUD002", "overall status": "Completed"}))
@@ -96,7 +98,7 @@ def test_bad_rows_are_reported_and_good_ones_added(browser, con):
            {**ROW, "ambak audit number": "A4", "overall status": "Perhaps"}, {**ROW}]
     r = upload(m, office_file(ROW, *bad))
     page = text(m.get(r.location))
-    for t in ("Client name: This is needed", "31-02-2026” is not a date", "Perhaps” is not one of", "Same as row 4", "<b>1</b> ready"):
+    for t in ("Client Name: This is needed", "31-02-2026” is not a date", "Perhaps” is not one of", "Same as row 4", "<b>1</b> ready"):
         assert t in page
     assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0      # nothing before confirming
     token = m.token()
@@ -157,6 +159,7 @@ def test_formulas_stay_text(browser, add):
         assert any(c.value == evil and c.quotePrefix for c in wb.worksheets[0][4])
 
 
+@pytest.mark.stages
 def test_export_follows_the_filter_and_adds_details(browser, add, uid):
     add(project_name="ONE", stage="Testing", testers=[uid["tara"]], due_date="2026-05-06")
     add(project_name="TWO")

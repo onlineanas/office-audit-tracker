@@ -1,16 +1,32 @@
 {% macro token() %}<input type="hidden" name="_token" value="{{ form_token() }}">{% endmacro %}
 
-{% macro meter(stage) %}
-{% set at = model.stages.index(stage) if stage in model.stages else -1 %}
-<span class="meter" aria-hidden="true">{% for s in model.stages %}<i{% if loop.index0 <= at %} class="on"{% endif %}></i>{% endfor %}</span>
-{% endmacro %}
+{% macro stage(s) %}<span class="stage s{{ model.stages.index(s) if s in model.stages else 0 }}">{{ s }}</span>{% endmacro %}
+
+{# a heading as the Excel sheet has it: the name, then the sheet's own note #}
+{% macro heading(f) %}{{ f.label }}{% if model.heading_notes.get(f.key) %} <small>{{ model.heading_notes[f.key] }}</small>{% endif %}{% endmacro %}
+
+{% macro value(f, v) %}{% if f.type == 'choice' and v %}{{ status(v) }}{% else %}{{ model.show(f.key, v) }}{% endif %}{% endmacro %}
+
+{% macro icon(name) %}<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ {
+  'projects': 'M4 5h16v14H4zM4 10h16M10 10v9',
+  'calendar': 'M4 6h16v14H4zM4 11h16M8 3v5M16 3v5',
+  'import': 'M12 4v11M7.5 10.5 12 15l4.5-4.5M4 20h16',
+  'activity': 'M3 12h4l3-7 4 14 3-7h4',
+  'users': 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8',
+  'fields': 'M4 6h16M4 12h10M4 18h6M18 14v7M14.5 17.5h7',
+  'system': 'M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01',
+  'search': 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM16 16l5 5',
+  'plus': 'M12 5v14M5 12h14',
+  'export': 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4 20h16',
+  'edit': 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
+  'left': 'M15 5l-7 7 7 7', 'right': 'M9 5l7 7-7 7'}[name] }}"/></svg>{% endmacro %}
 
 {% macro status(value) %}<span class="pill {{ 'good' if value in ('Completed', 'Finalized', 'Issued') else 'going' if value in ('Ongoing', 'Audit Started', 'Added') else '' }}">{{ value }}</span>{% endmacro %}
 
 {% macro field(f, v, errors, suggest, theirs) %}
 {% set k = f.key %}{% set value = v.get(k, '') or '' %}{% set err = errors.get(k) %}
 <div class="field {{ f.type }}{{ ' bad' if err }}{{ ' clash' if k in theirs }}">
-  <label for="{{ k }}">{{ f.label }}{% if f.required %} <b class="need">needed</b>{% endif %}</label>
+  <label for="{{ k }}">{{ f.label }}{% if f.required %} <b class="need">needed</b>{% endif %}{% if model.heading_notes.get(k) %} <small>{{ model.heading_notes[k] }}</small>{% endif %}</label>
   {% set aria %}id="{{ k }}" name="{{ k }}"{% if err %} aria-invalid="true"{% endif %} aria-describedby="{{ k }}-help"{% endset %}
   {% if f.type == 'choice' %}
   <select {{ aria|safe }}>
@@ -20,15 +36,17 @@
   </select>
   {% elif f.type in ('long', 'versions') %}
   <textarea {{ aria|safe }} rows="{{ [3 if f.type == 'versions' else 2, value.count('\n') + 2]|max }}" maxlength="5000">{{ '\n' ~ value }}</textarea>
-  {% if f.type == 'versions' %}<button type="button" class="link add-version" data-for="{{ k }}" hidden>Add next version</button>{% endif %}
   {% elif f.type == 'date' %}
   <input type="date" {{ aria|safe }} value="{{ value }}" min="1990-01-01" max="2100-12-31">
   {% else %}
   <input type="text" {{ aria|safe }} value="{{ value }}" maxlength="300" autocomplete="off"{% if k in suggest %} list="{{ k }}-list"{% endif %}{% if f.required %} required{% endif %}>
   {% if k in suggest %}<datalist id="{{ k }}-list">{% for o in suggest[k] %}<option value="{{ o }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
+  <div>
+  {% if f.type == 'versions' %}<button type="button" class="link add-version" data-for="{{ k }}" hidden>Add next version</button>{% endif %}
   {% if f.copy_from %}<button type="button" class="link copy-from" data-from="{{ f.copy_from }}" data-for="{{ k }}" hidden>Same as {{ model.label(f.copy_from)|lower }}</button>{% endif %}
   <small id="{{ k }}-help">{% if err %}<span class="err">{{ err }}</span>{% elif f.hint %}{{ f.hint }}{% endif %}</small>
   {% if k in theirs %}<p class="their">Theirs: <span>{{ model.show(k, theirs[k]) or '(empty)' }}</span></p>{% endif %}
+  </div>
 </div>
 {% endmacro %}

@@ -1,88 +1,115 @@
 {% extends 'base.html' %}
 {% block title %}Projects{% endblock %}
-{% block width %}full{% endblock %}
-{% macro th(key, text) %}
+{% block width %}full fit{% endblock %}
+{% macro th(key, text, note='') %}
 {% set on = args.sort == key %}
-<th scope="col"{% if on %} aria-sort="{{ 'ascending' if args.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ link(sort=key, dir='desc' if on and args.dir == 'asc' else 'asc') }}">{{ text }}{% if on %}<span aria-hidden="true"> {{ '↑' if args.dir == 'asc' else '↓' }}</span>{% endif %}</a></th>
+<th scope="col" class="c-{{ key }}"{% if on %} aria-sort="{{ 'ascending' if args.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ link(sort=key, dir='desc' if on and args.dir == 'asc' else 'asc') }}">{{ text }}{% if note %} <small>{{ note }}</small>{% endif %}{% if on %}<span aria-hidden="true"> {{ '↑' if args.dir == 'asc' else '↓' }}</span>{% endif %}</a></th>
 {% endmacro %}
+{% macro name(p) %}<a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a>{% if p.unread %} <span class="tag">New</span>{% endif %}{% endmacro %}
+{% macro overdue(p) %}{% if p.data.due_date and p.data.due_date < today().isoformat() and p.stage not in model.done %}1{% endif %}{% endmacro %}
+{% macro changed(p) %}<td class="when{{ ' recent' if p.updated_at >= recent }}" title="{{ p.updated_at|local }}">{{ p.updated_at|ago }}<small>{{ p.updated_name }}</small></td>{% endmacro %}
 {% block body %}
 <div class="head">
   <h1>Projects</h1>
   <form class="search" id="search" role="search" action="{{ url_for('main.projects') }}">
-    {% for k in ('view', 'stage', 'sort', 'dir', 'cols') %}{% if args.get(k) %}<input type="hidden" name="{{ k }}" value="{{ args[k] }}">{% endif %}{% endfor %}
-    <input type="search" name="q" value="{{ args.q }}" placeholder="Search name, client, code, tester, date…" aria-label="Search projects" maxlength="200">
+    {% for k in ('view', 'stage', 'sort', 'dir') %}{% if args.get(k) %}<input type="hidden" name="{{ k }}" value="{{ args[k] }}">{% endif %}{% endfor %}
+    <span class="find">{{ m.icon('search') }}<input type="search" name="q" value="{{ args.q }}" placeholder="Search name, client, code, tester, date…" aria-label="Search projects" maxlength="200"></span>
     <select name="tester" aria-label="Tester"><option value="">Any tester</option>{% for u in people %}<option value="{{ u.id }}"{% if args.tester == u.id|string %} selected{% endif %}>{{ u.full_name }}{{ '' if u.active else ' (disabled)' }}</option>{% endfor %}</select>
     <button class="nojs">Search</button>
   </form>
   <div class="actions">
     <details class="menu">
-      <summary class="button">Export</summary>
+      <summary class="button">{{ m.icon('export') }}Export</summary>
       <div id="export-links">
         <a href="{{ url_for('main.export') }}">Every project, office format</a>
         <a data-filtered href="{{ link().replace('/projects', '/export', 1) }}">Only what is listed now</a>
         <a href="{{ url_for('main.export', details=1) }}">Every project, plus a sheet with stage, testers and planning dates</a>
       </div>
     </details>
-    {% if is_manager() %}<a class="button main" href="{{ url_for('main.new_project') }}">Add project</a>{% endif %}
+    {% if is_manager() %}<a class="button main" href="{{ url_for('main.new_project') }}">{{ m.icon('plus') }}Add project</a>{% endif %}
   </div>
 </div>
 {% if steps %}
 <section class="start"><h2>Get started</h2><ol>{% for text, url, done in steps %}<li{% if done %} class="done"{% endif %}>{% if done %}{{ text }} <span>done</span>{% else %}<a href="{{ url }}">{{ text }}</a>{% endif %}</li>{% endfor %}</ol></section>
 {% endif %}
 <div id="results">
+  {% if not model.stages %}
+  <ul class="pipe" aria-label="Uploads to CERT">
+    {% for key, text, note in (('', 'All projects', ''), ('to_register', 'New, needs AMBAK number', 'Upload to CERT, then enter the number'), ('to_update', 'Changed since upload', 'Update CERT, for example after re-verification'), ('at_cert', 'Up to date at CERT', '')) %}
+    <li class="{{ key }}"><a href="{{ link(view='' if args.view == key else key) }}"{% if (args.view or '') == key %} aria-current="true"{% endif %}>{{ text }}<b>{{ uploads[key] }}</b>{% if note %}<small>{{ note }}</small>{% endif %}</a></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <ol class="pipe" aria-label="Filter by stage">
+    {% for s, n in stages %}
+    <li><a href="{{ link(stage='' if args.stage == s else s) }}"{% if args.stage == s %} aria-current="true"{% endif %}><span class="stage s{{ loop.index0 }}">{{ s }}</span><b>{{ n }}</b></a></li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+  <div class="panel">
   <nav class="views" aria-label="Quick lists">
     {% for key, text in views %}
     <a href="{{ link(view=key, stage='') }}"{% if (args.view or '') == key %} aria-current="true"{% endif %}>{{ text }}{% if counts.get(key) %} <b class="{{ key }}">{{ counts[key] }}</b>{% endif %}</a>
     {% endfor %}
     {% if args.view == 'new' and total %}<form method="post" action="{{ url_for('main.all_seen') }}">{{ m.token() }}<button class="link">Mark all as seen</button></form>{% endif %}
-    <a class="cols" href="{{ link(cols='' if wide else 'all') }}">{{ 'Show main columns' if wide else 'Show all Excel columns' }}</a>
+    <span class="cols" role="group" aria-label="Columns"><a href="{{ link(cols='excel') }}"{% if wide %} aria-current="true"{% endif %}>Excel columns</a><a href="{{ link(cols='short') }}"{% if not wide %} aria-current="true"{% endif %}>Short list</a></span>
   </nav>
-  <ol class="pipe" aria-label="Filter by stage">
-    {% for s, n in stages %}
-    <li><a href="{{ link(stage='' if args.stage == s else s) }}"{% if args.stage == s %} aria-current="true"{% endif %}><b>{{ n }}</b>{{ s }}</a></li>
-    {% endfor %}
-  </ol>
-  {% if rows %}
+  {% if rows or wide %}
   <div class="scroll" tabindex="0" role="region" aria-label="Project list">
-  <table class="list{{ ' wide' if wide }}">
+  {% if wide %}
+  <table class="list sheet">
     <thead><tr>
-      {{ th('id', 'No.') }}
-      {{ th('project_name', 'Project') }}
-      {{ th('stage', 'Stage') }}
-      {% if wide %}
-      {% for f in sheet %}{{ th(f.key, f.label) }}{% endfor %}<th scope="col">Assigned testers</th>
-      {% else %}
-      {{ th('client_name', 'Client') }}{{ th('audit_type', 'Audit') }}<th scope="col">Testers</th>{{ th('due_date', 'Due') }}{{ th('overall_status', 'Overall') }}
-      {% endif %}
-      {{ th('updated', 'Last change') }}
+      {{ th('id', 'Sl No') }}
+      {% for f in model.sheet %}{{ th(f.key, f.label, model.heading_notes.get(f.key)) }}{% endfor %}
+      {% if model.stages %}{{ th('stage', 'Stage') }}{% endif %}<th scope="col">Assigned Testers</th>{% for f in model.extra %}{{ th(f.key, f.label) }}{% endfor %}{{ th('updated', 'Last Change') }}
     </tr></thead>
     <tbody>
     {% for p in rows %}
-    {% set late = p.data.due_date and p.data.due_date < today().isoformat() and p.stage not in model.done %}
     <tr{% if p.unread %} class="unread"{% endif %}>
       <td class="num">{{ p.id }}</td>
-      <th scope="row"><a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a>{% if p.unread %} <span class="tag">New</span>{% endif %}
-        {% if not wide %}<small>{{ p.data.project_code }}</small>{% endif %}</th>
-      <td class="stage">{{ m.meter(p.stage) }}{{ p.stage }}</td>
-      {% if wide %}
-      {% for f in sheet %}<td class="{{ f.type }}">{{ model.show(f.key, p.data.get(f.key)) }}</td>{% endfor %}<td>{{ p.testers|join(', ') }}</td>
+      {% for f in model.sheet %}
+      {% if f.key == 'project_name' %}
+      <th scope="row">{{ name(p) }}</th>
       {% else %}
-      <td>{{ p.data.client_name }}</td>
-      <td>{{ p.data.audit_type }}</td>
-      <td>{{ p.testers|join(', ') or '–' }}</td>
-      <td class="date{{ ' late' if late }}">{{ p.data.due_date|day or '–' }}{% if late %}<small>Overdue</small>{% endif %}</td>
-      <td>{% if p.data.overall_status %}{{ m.status(p.data.overall_status) }}{% endif %}</td>
+      <td class="{{ f.type }}{{ ' changed' if f.key in p.to_upload }}">{% if f.key == 'ambak_audit_number' and not p.data.get(f.key) %}<span class="none">Not yet</span>{% else %}{{ m.value(f, p.data.get(f.key)) }}{% endif %}</td>
       {% endif %}
-      <td class="when{{ ' recent' if p.updated_at >= recent }}" title="{{ p.updated_at|local }}">{{ p.updated_at|ago }}<small>{{ p.updated_name }}</small></td>
+      {% endfor %}
+      {% if model.stages %}<td>{{ m.stage(p.stage) }}</td>{% endif %}<td>{{ p.testers|join(', ') }}</td>
+      {% for f in model.extra %}<td class="date{{ ' late' if f.key == 'due_date' and overdue(p) }}">{{ model.show(f.key, p.data.get(f.key)) }}</td>{% endfor %}
+      {{ changed(p) }}
     </tr>
     {% endfor %}
     </tbody>
   </table>
+  {% else %}
+  <table class="list">
+    <thead><tr>
+      {{ th('id', 'Sl No') }}{{ th('project_name', 'Project') }}{{ th('stage', 'Stage') if model.stages else th('ambak_audit_number', 'AMBAK number') }}{{ th('client_name', 'Client') }}{{ th('audit_type', 'Audit') }}<th scope="col">Testers</th>{% if 'due_date' in model.by_key %}{{ th('due_date', 'Due') }}{% endif %}{{ th('overall_status', 'Overall') }}{{ th('updated', 'Last change') }}
+    </tr></thead>
+    <tbody>
+    {% for p in rows %}
+    <tr{% if p.unread %} class="unread"{% endif %}>
+      <td class="num">{{ p.id }}</td>
+      <th scope="row">{{ name(p) }}<small>{{ p.data.project_code }}</small></th>
+      <td>{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{{ p.data.ambak_audit_number or 'Not yet' }}{% if p.to_upload %}<small class="warn">Changed since upload</small>{% endif %}{% endif %}</td>
+      <td>{{ p.data.client_name }}</td>
+      <td>{{ p.data.audit_type }}</td>
+      <td>{{ p.testers|join(', ') or '–' }}</td>
+      {% if 'due_date' in model.by_key %}<td class="date{{ ' late' if overdue(p) }}">{{ p.data.due_date|day or '–' }}{% if overdue(p) %}<small>Overdue</small>{% endif %}</td>{% endif %}
+      <td>{% if p.data.overall_status %}{{ m.status(p.data.overall_status) }}{% endif %}</td>
+      {{ changed(p) }}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
   </div>
+  {% endif %}
+  {% if rows %}
   <div class="foot">
     <p>{{ (page - 1) * per_page + 1 }} to {{ (page - 1) * per_page + rows|length }} of {{ total }}</p>
     {% if pages > 1 %}<nav aria-label="Pages">{% if page > 1 %}<a class="button" href="{{ link(page=page-1) }}">Previous</a>{% endif %}{% if page < pages %}<a class="button" href="{{ link(page=page+1) }}">Next</a>{% endif %}</nav>{% endif %}
-    <p class="legend"><span class="swatch"></span>Changed by someone else since you last opened it <span class="dot"></span>Changed in the last 48 hours</p>
+    <p class="legend">{% if wide %}<span class="swatch"></span>Changed since the last CERT upload{% endif %} <span class="tag">New</span> Changed by someone else since you opened it</p>
   </div>
   {% elif any_projects %}
   <div class="empty"><h2>No projects match</h2><p>Try fewer words, or <a href="{{ url_for('main.projects') }}">show all projects</a>.</p></div>
@@ -92,5 +119,6 @@
     {% else %}<p>Projects appear here once a manager adds them.</p>{% endif %}
   </div>
   {% endif %}
+  </div>
 </div>
 {% endblock %}

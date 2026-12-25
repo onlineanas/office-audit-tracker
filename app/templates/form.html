@@ -1,31 +1,41 @@
 {% extends 'base.html' %}
 {% block title %}{{ 'Edit ' ~ p.data.project_name if p else 'Add project' }}{% endblock %}
-{% block width %}narrow{% endblock %}
+{% block width %}{% endblock %}
 {% block body %}
 <p class="crumb"><a href="{{ url_for('main.projects') }}">Projects</a>{% if p %} / <a href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name }}</a>{% endif %}</p>
 <h1>{{ 'Edit project' if p else 'Add project' }}</h1>
 {% if message %}<p class="flash error" role="alert">{{ message }}</p>{% endif %}
+{% if again %}<p class="flash note">Re-verification: a new version line is started in {% for k in model.version_keys %}{{ model.label(k) }}{{ ' and ' if loop.revindex == 2 else ', ' if not loop.last }}{% endfor %}. Lines you leave empty are not saved.</p>{% endif %}
 {% if errors %}<p class="flash error" role="alert">Not saved yet. Please fix: {% for k in errors %}<a href="#{{ k }}">{{ model.label(k) }}</a>{{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
-<form method="post" class="record" data-guard>
+<form method="post" class="record sections" data-guard>
+  {% set last_part = 'Assigned testers' if not model.stages else 'Stage and testers' if 'testers' in allowed else 'Stage' %}
+  {% set groups = model.groups().items() %}
+  <nav class="index" aria-label="Parts of this form"><ol>
+    {% for group, fields in groups %}{% if fields|selectattr('key', 'in', allowed)|list %}<li><a href="#part{{ loop.index }}">{{ group }}</a></li>{% endif %}{% endfor %}
+    {% if model.stages or 'testers' in allowed %}<li><a href="#part-stage">{{ last_part }}</a></li>{% endif %}</ol></nav>
+  <div>
   {{ m.token() }}
   {% if p %}<input type="hidden" name="version" value="{{ v.version }}">{% endif %}
-  <fieldset><legend>Stage{{ ' and testers' if 'testers' in allowed }}</legend>
+  {% for group, fields in groups %}
+  {% set mine = fields|selectattr('key', 'in', allowed)|list %}
+  {% if mine %}<fieldset id="part{{ loop.index }}"><legend>{{ group }}</legend>{% if loop.first and 'project_name' in allowed %}<div class="field"><label for="sl-no">Sl No</label><input id="sl-no" value="{{ p.id if p else 'Given when you save' }}" disabled></div>{% endif %}{% for f in mine %}{{ m.field(f, v, errors, suggest, theirs) }}{% endfor %}</fieldset>{% endif %}
+  {% endfor %}
+  {% if model.stages or 'testers' in allowed %}<fieldset id="part-stage"><legend>{{ last_part }}</legend>
+    {% if model.stages %}
     <div class="field{{ ' bad' if errors.stage }}{{ ' clash' if 'stage' in theirs }}"><label for="stage">Stage</label>
       <select id="stage" name="stage">{% for s in model.stages %}<option{% if s == v.stage %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
       <small>{% if errors.stage %}<span class="err">{{ errors.stage }}</span>{% endif %}</small>
       {% if 'stage' in theirs %}<p class="their">Theirs: <span>{{ theirs.stage }}</span></p>{% endif %}</div>
+    {% endif %}
     {% if 'testers' in allowed %}
-    <div class="field wide{{ ' bad' if errors.testers }}{{ ' clash' if 'testers' in theirs }}" id="testers" role="group" aria-labelledby="testers-l"><span class="label" id="testers-l">Assigned testers</span>
+    <div class="field wide{{ ' bad' if errors.testers }}{{ ' clash' if 'testers' in theirs }}" id="testers" role="group" aria-labelledby="testers-l"><span class="label{{ ' skip' if not model.stages }}" id="testers-l">Assigned testers</span>
       <input type="hidden" name="testers_shown" value="1">
       <div class="checks">{% for u in people %}<label><input type="checkbox" name="testers" value="{{ u.id }}"{% if u.id in v.tester_ids %} checked{% endif %}>{{ u.full_name }}</label>{% else %}<span class="quiet">Add users first, then assign them here.</span>{% endfor %}</div>
-      <small>{% if errors.testers %}<span class="err">{{ errors.testers }}</span>{% else %}They can update status, report dates and remarks on this project.{% endif %}</small>
+      <small>{% if errors.testers %}<span class="err">{{ errors.testers }}</span>{% else %}They can update {{ "stage, " if model.stages }}audit progress, report dates, overall status and remarks.{% endif %}</small>
       {% if 'testers' in theirs %}<p class="their">Theirs: <span>{{ theirs.testers or 'Nobody' }}</span></p>{% endif %}</div>
     {% endif %}
-  </fieldset>
-  {% for group, fields in model.groups().items() %}
-  {% set mine = fields|selectattr('key', 'in', allowed)|list %}
-  {% if mine %}<fieldset><legend>{{ group }}</legend>{% for f in mine %}{{ m.field(f, v, errors, suggest, theirs) }}{% endfor %}</fieldset>{% endif %}
-  {% endfor %}
+  </fieldset>{% endif %}
   <div class="savebar"><button class="main">{{ 'Save changes' if p else 'Add project' }}</button><a href="{{ url_for('main.project', pid=p.id) if p else url_for('main.projects') }}">Cancel</a></div>
+  </div>
 </form>
 {% endblock %}

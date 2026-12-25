@@ -8,7 +8,7 @@ Each requirement from the specification, what is checked, and the automated test
 |---|---|---|---|
 | FR1 | Sign in, sign out, manage users | First admin password works once; add, disable and reset; bad input refused; the last admin cannot be removed | `test_first_start_makes_one_time_admin_password` `test_admin_adds_resets_and_disables_a_user` `test_user_form_refuses_bad_input` `test_last_admin_cannot_be_lost` |
 | FR2 | Add and edit projects | Saving; missing, wrong, too long and impossible values refused with typing kept; two people editing at once | `test_add_and_edit` `test_invalid_values_are_refused_and_typing_is_kept` `test_every_date_field_refuses_nonsense` `test_unusual_but_valid_text_is_kept` `test_two_people_editing_different_fields_both_win` `test_two_people_editing_the_same_field_are_told` |
-| FR3 | Keyword search | Only matches are listed, by name, code, tester, stage, date and special characters | `test_search_finds_only_matches` `test_every_sort_and_odd_parameters_work` |
+| FR3 | Keyword search | Only matches are listed, by name, code, tester, date and special characters | `test_search_finds_only_matches` `test_every_sort_and_odd_parameters_work` |
 | FR4 | Who added and changed each project | User, time, old and new value | `test_history_names_who_added_and_changed` `test_saving_without_changes_leaves_no_history` |
 | FR5 | Mark changes from the last 48 hours | Mark is shown | `test_recent_changes_are_marked` |
 | FR6 | Calendar | Every kind of date on its own day; day-first reading | `test_calendar_puts_dates_on_the_right_day` `test_dates_are_day_first` |
@@ -18,7 +18,12 @@ Each requirement from the specification, what is checked, and the automated test
 | FR10 | Highlight changes since each user's last visit | Each user has their own unread changes | `test_unseen_changes_are_highlighted_per_user` |
 | FR11 | Archive, with logging | Admin only, hidden from others, history kept, can be restored | `test_archive_is_admin_only_and_keeps_history` |
 | Added | Admins add optional fields | Add, rename, hide and show without losing data; search, calendar, export and import | `test_admin_adds_optional_fields` `test_field_rules` `test_added_fields_survive_a_restart` `test_added_fields_export_after_the_office_columns_and_import_back` |
-| Workflow | Seven stages, tester assignment | Stage changes, overdue and due-soon lists | `test_tester_updates_only_own_projects_and_fields` `test_overdue_and_due_soon_lists` `test_two_testers_with_the_same_name` |
+| CERT | New projects wait for an AMBAK number | Listed until the number is entered; the number is unique; the status becomes Added; imported rows with a number count as uploaded | `test_new_project_waits_for_its_ambak_number` `test_imported_rows_with_a_number_are_already_at_cert` |
+| CERT | Changes stay highlighted until uploaded | Opening the project does not clear them; changes made during an upload stay marked; remarks do not count | `test_changes_stay_marked_until_uploaded_to_cert` `test_only_staff_who_manage_may_record_an_upload` |
+| CERT | Re-verification | The next version line is started; lines left empty are not saved | `test_reverification_starts_the_next_version` |
+| Assigning | Testers and their own projects | Only assigned projects and allowed fields; namesakes | `test_tester_updates_only_own_projects_and_fields` `test_two_testers_with_the_same_name` |
+| Optional | Stages and planning dates, off by default | Hidden everywhere until switched on, then stage changes, overdue and due-soon lists | `test_stages_are_off_unless_switched_on` `test_overdue_and_due_soon_lists` |
+| Excel match | All 22 office columns on screen | Same order and full wording in the list, form and project page, also when empty | `test_list_form_and_project_page_follow_the_excel_sheet` `test_short_list_is_remembered` |
 
 ## Permissions
 
@@ -27,9 +32,9 @@ Each requirement from the specification, what is checked, and the automated test
 | | Admin | Manager | Tester, own project | Tester, other project | Viewer |
 |---|---|---|---|---|---|
 | View, search, export | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Stage, progress, report dates, remarks | ✓ | ✓ | ✓ | refused | refused |
+| Progress, report dates, overall status, remarks | ✓ | ✓ | ✓ | refused | refused |
 | Other project fields, assigning | ✓ | ✓ | refused | refused | refused |
-| Add, import | ✓ | ✓ | refused | refused | refused |
+| Add, import, AMBAK number, mark as uploaded | ✓ | ✓ | refused | refused | refused |
 | Archive, users, fields, activity, backups | ✓ | refused | refused | refused | refused |
 
 More: `test_roles_are_enforced_on_the_server` `test_role_change_applies_at_once` `test_every_route_is_covered_by_a_check` `test_unknown_role_or_field_cannot_be_slipped_in`

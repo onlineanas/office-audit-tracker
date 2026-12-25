@@ -6,12 +6,13 @@ A web app that replaces the Excel audit tracker. It runs on one office PC, and e
 
 **What it does**
 
-- Follows each project from proposal to closed: Proposal → Work order → Assigned → Testing → Report → Delivered → Closed
-- Has the 22 columns of the office sheet, plus optional fields an admin adds in the app
+- Shows the 22 columns of the office sheet in the same order and wording, plus optional fields an admin adds in the app
+- Follows the hand-over to CERT: new projects that still need an AMBAK number, and projects changed since they were last uploaded
+- Starts the next version line for a re-verification with one button
 - Exports to the office's own Excel layout, with its colours, widths, borders and number formats
 - Imports the existing Excel file, or cells pasted from Excel, and shows problems before saving anything
-- Searches everything while you type: name, client, code, tester, stage, date
-- Shows planning dates, audit periods and report dates on a calendar
+- Searches everything while you type: name, client, code, tester, date
+- Shows audit periods and report dates on a calendar
 - Highlights what others changed since you last looked, and keeps who changed what, when, with old and new values
 - Logs every request, including failed and blocked ones, with user, IP address, browser, language and device ID
 
@@ -121,13 +122,23 @@ If the PC's name or IP address changes, run `new-certificate` (see [Admin comman
 | Role | Can do |
 |---|---|
 | Admin | Everything, including users, fields, archive, activity log and backups |
-| Manager | Add, edit, assign, import and export |
-| Tester | View and export all; on assigned projects, change stage, audit progress, report dates, overall status and remarks |
+| Manager | Add, edit, assign, import and export; enter AMBAK numbers and mark uploads |
+| Tester | View and export all; on assigned projects, change audit progress, report dates, overall status and remarks |
 | Viewer | View and export |
 
 Tell staff that activity is recorded. The sign-in page also says so.
 
 Date boxes follow the browser's language. If they show month first, set the browser's language to **English (India)**.
+
+## Working with CERT
+
+1. Someone adds a project. It is listed under **New, needs AMBAK number**.
+2. Upload its details to CERT. When CERT issues the number, open the project and enter it. The AMBAK Platform Status becomes Added. The same number cannot be used twice.
+3. For a re-verification, open the project and choose **Re-verification**. It starts the next version line in auditor names, auditing period and report status.
+4. The project moves to **Changed since upload**, and the changed cells stay yellow for everyone.
+5. Update CERT, then choose **Mark as uploaded to CERT**. Changes made after you opened the page stay yellow.
+
+A change to the remarks, AMBAK number or AMBAK status does not ask for a new upload. Projects imported with an AMBAK number count as uploaded.
 
 ## Backup and restore
 
@@ -180,7 +191,9 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 | `session_idle_hours` | 8 | Sign out after this long without use |
 | `backup_time`, `backup_keep`, `backup_second_folder` | 13:00, 30, none | Backups |
 
-Most extra fields are easiest to add in the app. To rename office fields, change their choices or change the stages, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades.
+Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades.
+
+The app can also follow stages and planning dates, which are off because the office tracks work orders elsewhere. To use them, fill `"stages"` in that copy, for example `["Proposal", "Testing", "Closed"]`, where the last two count as finished, and remove `"hidden": true` from the date fields.
 
 ## If something goes wrong
 

@@ -121,12 +121,12 @@ def export(template, model, projects, details=False, local=lambda s: s):
 def _details_sheet(wb, model, projects, used, local):
     """Second sheet for what the office sheet has no column for."""
     extra = [f for f in model.fields if f["key"] not in used]
-    rows = [[n, p["data"].get("project_code", ""), p["data"].get("project_name", ""), p["stage"], ", ".join(p["testers"]),
+    rows = [[n, p["data"].get("project_code", ""), p["data"].get("project_name", ""), *([p["stage"]] if model.stages else []), ", ".join(p["testers"]),
              *[(datetime.fromisoformat(v) if f["type"] == "date" else v) if (v := p["data"].get(f["key"])) else None for f in extra],
              local(p["updated_at"]), p["updated_name"]] for n, p in enumerate(projects, 1)]
-    head = ["Sl No", "Project code", "Project name", "Stage", "Assigned testers", *[f["label"] for f in extra],
+    head = ["Sl No", "Project code", "Project name", *(["Stage"] if model.stages else []), "Assigned testers", *[f["label"] for f in extra],
             "Last changed", "Changed by"]
-    table(wb.create_sheet("App details"), head, rows, [7, 24, 34, 14, 30] + [20] * len(extra) + [20, 22])
+    table(wb.create_sheet("App details"), head, rows, [7, 24, 34, *([14] if model.stages else []), 30] + [20] * len(extra) + [20, 22])
 
 
 def table(ws, head, rows, widths):
@@ -205,6 +205,8 @@ def _plain(value, f):
 def infer_stage(model, v):
     """The office sheet has no stage column, so start from what the row already says."""
     s = model.stages
+    if not s:
+        return ""
     pick = (6 if v.get("overall_status") == "Completed" else 4 if v.get("report_status")
             else 3 if v.get("audit_progress") == "Audit Started" else 1 if v.get("po_number") else 0)
     return s[min(pick, len(s) - 1)]
@@ -264,6 +266,19 @@ def build_preview(con, model, sheets, pasted=False):
     if not out:
         raise ImportProblem("There are no rows below the headings.")
     return {"rows": out, "unknown": unknown[:20], "columns": [model.label(k) for k in cols.values()]}
+
+
+def heading_notes(model):
+    """What the office sheet adds after each short heading, such as "(Version-wise Report Dates)"."""
+    ws = openpyxl.load_workbook(model.template, read_only=True).worksheets[0]
+    rows = [list(r) for r in ws.iter_rows(max_row=20, max_col=MAX_COLS, values_only=True)]
+    found = find_header(rows, model)
+    notes = {}
+    for col, key in (found[1] if found else {}).items():
+        heading, label = " ".join(str(rows[found[0]][col]).split()), model.label(key)
+        if heading.startswith(label):
+            notes[key] = heading[len(label):].strip()
+    return notes
 
 
 def _sheet_order(model):

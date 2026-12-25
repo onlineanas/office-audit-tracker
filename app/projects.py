@@ -8,7 +8,14 @@ from .db import now, tx
 LIMITS = {"text": 300, "suggest": 300, "choice": 100, "date": 40, "long": 5000, "versions": 5000}
 CUSTOM_GROUP = "More details"
 DONE = 2    # the last two stages (Delivered, Closed) count as finished
+NUMBER, AMBAK = "ambak_audit_number", "ambak_status"
+NOT_FOR_CERT = {NUMBER, AMBAK, "remarks", "stage", "testers"}      # a change here needs no new upload
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
+
+
+# The two reasons for an upload, as fixed SQL.
+NEW = "(json_extract(p.data,'$.ambak_audit_number') IS NULL)"
+CHANGED = f"(NOT {NEW} AND p.to_upload!='[]')"
 
 
 class Conflict(Exception):
@@ -33,14 +40,16 @@ def clean_text(value):
 class Model:
     def __init__(self, stages, fields):
         self.stages, self.base = stages, fields
-        self.done = stages[-DONE:]
+        self.done = stages[-DONE:] if stages else []
         self._use([], {})
 
     def _use(self, custom, labels):
         self.fields = self.base + custom
         self.by_key = {f["key"]: f for f in self.fields}
-        self.tester_keys = {f["key"] for f in self.fields if f.get("tester_edit")} | {"stage"}
+        self.tester_keys = {f["key"] for f in self.fields if f.get("tester_edit")} | ({"stage"} if self.stages else set())
         self.labels = labels
+        self.sheet = [f for f in self.fields if f.get("header")]            # the office columns, then fields added in the app
+        self.extra = [f for f in self.fields if not f.get("header")]
 
     def load_custom(self, con):
         """Add the optional fields that admins created in the app. Hidden ones keep their name for the history."""
@@ -60,7 +69,7 @@ class Model:
 
     def label(self, key):
         return {"stage": "Stage", "testers": "Assigned testers"}.get(key) or \
-            self.by_key.get(key, {}).get("label") or self.labels.get(key, key)
+            self.by_key.get(key, {}).get("label") or self.labels.get(key) or key.replace("_", " ").capitalize()
 
     def show(self, key, value):
         return show_date(value) if self.by_key.get(key, {}).get("type") == "date" else (value or "")
@@ -70,6 +79,17 @@ class Model:
         for f in self.fields:
             out.setdefault(f["group"], []).append(f)
         return out
+
+    @property
+    def version_keys(self):
+        """Fields with one line per audit version."""
+        return [f["key"] for f in self.base if f["type"] == "versions"]
+
+    def next_version(self, values):
+        """The values with a new version line started in every version-wise field."""
+        lines = "\n".join(values.get(k) or "" for k in self.version_keys)
+        n = max([int(m) for m in re.findall(r"(?i)\bv(?:er(?:sion)?)?\s*\.?\s*(\d{1,3})\b", lines)], default=0) + 1
+        return {**values, **{k: f"{values.get(k) or ''}\nVersion {n} - ".lstrip("\n") for k in self.version_keys}}
 
     # ---------- validation ----------
     def clean_value(self, f, raw):
@@ -126,7 +146,7 @@ class Model:
             if not mode or not value:
                 continue
             if mode == "date":
-                out.append((value, f["key"], f["label"].removesuffix(" date")))
+                out.append((value, f["key"], f["label"].removesuffix(" Date")))
             else:
                 out += [(d, f["key"], label) for d, label in version_events(value, mode)[0]]
         return out
@@ -183,6 +203,8 @@ class Model:
             (json.dumps(data, ensure_ascii=False), stage, t, user["id"], t, user["id"])).lastrowid
         con.executemany("INSERT INTO project_testers VALUES(?,?)", [(pid, u) for u in tester_ids])
         self._index(con, pid, data, stage)
+        if data.get(NUMBER):
+            self._set_uploaded(con, pid, 1, data)
         first = {**data, "stage": stage, "testers": tester_names(con, pid)}
         con.execute("INSERT INTO changes(project_id,version,user_id,user_name,at,action,new) VALUES(?,1,?,?,?,?,?)",
                     (pid, user["id"], user["full_name"], t, action, json.dumps(first, ensure_ascii=False)))
@@ -228,6 +250,10 @@ class Model:
             dup = self.duplicate_of(con, {k: new[k] for k in changed}, pid)
             if dup:
                 raise Duplicate(*dup)
+            registered = NUMBER in changed and new[NUMBER] and not old.get(NUMBER)
+            if registered and AMBAK not in changed and old.get(AMBAK) in (None, "", "Not Included"):
+                new[AMBAK] = "Added"        # CERT gave a number, so it is on the platform
+                changed.append(AMBAK)
             t, version = now(), p["version"] + 1
             data = {k: v for k, v in {**json.loads(p["data"]), **{k: new[k] for k in changed}}.items()
                     if v and k not in ("stage", "testers")}
@@ -241,6 +267,8 @@ class Model:
             con.executemany(
                 "INSERT INTO changes(project_id,version,user_id,user_name,at,action,field,old,new) VALUES(?,?,?,?,?,'changed',?,?,?)",
                 [(pid, version, user["id"], user["full_name"], t, k, old.get(k) or "", new[k] or "") for k in changed])
+            # The first number means that CERT has the details as they are now.
+            self._set_uploaded(con, pid, None if not data.get(NUMBER) else version if registered else p["cert_version"], data)
         return [self.label(k) for k in changed]
 
     def set_archived(self, con, user, pid, archived):
@@ -253,6 +281,40 @@ class Model:
                         (int(archived), t, user["id"], pid))
             con.execute("INSERT INTO changes(project_id,version,user_id,user_name,at,action) VALUES(?,?,?,?,?,?)",
                         (pid, p["version"] + 1, user["id"], user["full_name"], t, "archived" if archived else "restored"))
+
+    # ---------- uploads to CERT ----------
+    def _changed_since(self, con, pid, version, data):
+        """Office columns that differ from what was last uploaded."""
+        if version is None:
+            return []
+        was = {}
+        for c in con.execute("SELECT field,old FROM changes WHERE project_id=? AND version>? AND field IS NOT NULL ORDER BY id", (pid, version)):
+            was.setdefault(c["field"], c["old"])
+        return [f["key"] for f in self.base if f["key"] in was and f["key"] not in NOT_FOR_CERT
+                and (data.get(f["key"]) or "") != (was[f["key"]] or "")]
+
+    def _set_uploaded(self, con, pid, version, data):
+        con.execute("UPDATE projects SET cert_version=?, to_upload=? WHERE id=?",
+                    (version, json.dumps(self._changed_since(con, pid, version, data)), pid))
+
+    def uploaded(self, con, user, pid, version):
+        """The details as they were at `version` are now at CERT. Anything changed after that stays marked."""
+        with tx(con):
+            p = con.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
+            data, t = json.loads(p["data"]), now()
+            if not data.get(NUMBER) or not (p["cert_version"] or 0) < version <= p["version"] or p["to_upload"] == "[]":
+                return False
+            con.execute("INSERT INTO changes(project_id,version,user_id,user_name,at,action) VALUES(?,?,?,?,?,'uploaded')",
+                        (pid, p["version"] + 1, user["id"], user["full_name"], t))
+            con.execute("UPDATE projects SET version=version+1,updated_at=?,updated_by=? WHERE id=?", (t, user["id"], pid))
+            self._set_uploaded(con, pid, version, data)
+        return True
+
+    def upload_counts(self, con):
+        """How many projects are in each step of the handover to CERT."""
+        r = con.execute(f"SELECT COUNT(*), SUM({NEW}), SUM({CHANGED}) FROM projects p WHERE archived=0").fetchone()  # nosec B608
+        total, new, changed = r[0], r[1] or 0, r[2] or 0
+        return {"": total, "to_register": new, "to_update": changed, "at_cert": total - new - changed}
 
     # ---------- searching ----------
     def query(self, user, args, today):
@@ -277,6 +339,8 @@ class Model:
             params.append(user["id"])
         elif view == "new":
             where.append("unread")
+        elif view in ("to_register", "to_update", "at_cert"):
+            where.append({"to_register": NEW, "to_update": CHANGED, "at_cert": f"NOT {NEW} AND NOT {CHANGED}"}[view])
         elif view == "overdue":
             where.append(f"{due} < ? AND {open_}")
             params += [today.isoformat(), *self.done]
@@ -289,7 +353,7 @@ class Model:
                "FROM projects p JOIN users u ON u.id=p.updated_by) p WHERE " + " AND ".join(where))  # nosec B608
         direction = "ASC" if args.get("dir") == "asc" else "DESC"
         sort = args.get("sort", "")
-        if sort == "stage":
+        if sort == "stage" and self.stages:
             order = "CASE p.stage " + " ".join(f"WHEN ? THEN {i}" for i in range(len(self.stages))) + f" END {direction}, p.id DESC"
             return sql, params, order, list(self.stages)
         if sort in self.by_key:         # a known key, already checked to be plain letters
@@ -307,7 +371,8 @@ class Model:
         testers = {}
         for t in con.execute("SELECT t.project_id, u.full_name FROM project_testers t JOIN users u ON u.id=t.user_id ORDER BY u.full_name"):
             testers.setdefault(t["project_id"], []).append(t["full_name"])
-        return [{**dict(r), "data": json.loads(r["data"]), "testers": testers.get(r["id"], [])} for r in rows]
+        return [{**dict(r), "data": json.loads(r["data"]), "testers": testers.get(r["id"], []),
+                 "to_upload": json.loads(r["to_upload"])} for r in rows]
 
     def count(self, con, user, args, today):
         sql, params, _, _ = self.query(user, args, today)
