@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -50,6 +51,21 @@ def test_failing_second_folder_is_reported(browser, folder, app):
     blocker.write_text("x")
     backup.backup(folder, {**load_config(folder), "backup_second_folder": str(blocker / "sub")})
     assert "failed" in text(browser("boss").get("/system"))
+
+
+def test_backups_at_the_same_moment(folder, app, monkeypatch):
+    """Found by the attack scan: they used to write to the same file."""
+    cfg = app.config["CFG"]
+    with ThreadPoolExecutor(8) as pool:
+        made = list(pool.map(lambda _: backup.backup(folder, cfg), range(16)))
+    assert len(set(made)) == 16 and not list((folder / "backups").glob("*.part"))
+    for f in made:
+        backup.check(f)
+
+    def busy(*_a, **_k):
+        raise PermissionError
+    monkeypatch.setattr(Path, "unlink", busy)       # Windows, while an old backup is being downloaded
+    backup._trim(folder / "backups", 1)
 
 
 def test_old_backups_are_trimmed(folder, app):

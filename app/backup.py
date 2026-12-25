@@ -10,6 +10,7 @@ from pathlib import Path
 from . import db
 
 log = logging.getLogger("tracker")
+_one_at_a_time = threading.Lock()       # two backups in the same second would write to the same file
 
 
 class BackupError(Exception):
@@ -55,6 +56,11 @@ def _new_name(place: Path, prefix: str) -> Path:
 
 def backup(folder: Path, cfg: dict) -> Path:
     """Back up now. A failing second folder is reported but does not lose the first copy."""
+    with _one_at_a_time:
+        return _backup(folder, cfg)
+
+
+def _backup(folder: Path, cfg: dict) -> Path:
     main = folder / "backups"
     main.mkdir(exist_ok=True)
     target = _new_name(main, "tracker")
@@ -99,7 +105,10 @@ def try_folder(path: Path):
 
 def _trim(place: Path, keep: int):
     for old in sorted(place.glob("tracker-*.db"))[:-keep]:
-        old.unlink(missing_ok=True)
+        try:
+            old.unlink(missing_ok=True)
+        except OSError:         # someone is downloading it on Windows; it goes next time
+            log.info("%s is in use and is kept for now", old.name)
 
 
 def restore(folder: Path, source: Path, cfg: dict) -> Path:

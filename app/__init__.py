@@ -135,6 +135,9 @@ def create_app(folder: Path | None = None) -> Flask:
         h["X-Content-Type-Options"] = "nosniff"
         h["Referrer-Policy"] = "same-origin"
         h["Cross-Origin-Opener-Policy"] = "same-origin"
+        h["Cross-Origin-Resource-Policy"] = "same-origin"
+        h["Cross-Origin-Embedder-Policy"] = "require-corp"
+        h["Permissions-Policy"] = "camera=(), geolocation=(), microphone=()"
         if not request.path.startswith("/static/"):
             h["Cache-Control"] = "no-store"
         return resp
