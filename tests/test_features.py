@@ -353,6 +353,15 @@ def test_changes_stay_marked_until_uploaded_to_cert(browser, add, con):
         assert m.post(f"/projects/{pid}/cert", {"version": bad}).status_code == 400
 
 
+def test_a_change_made_while_registering_stays_marked(browser, add, con):
+    pid = add()
+    r = browser("rita")
+    r.get(f"/projects/{pid}")                                                   # the auditor copies the details of version 1
+    browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "client_name": "Newer"})
+    r.post(f"/projects/{pid}/cert", {"version": "1", "number": "AUD1"})
+    assert json.loads(con.execute("SELECT to_upload FROM projects").fetchone()[0]) == ["client_name"] and in_list(r, "to_update")
+
+
 def test_only_staff_who_manage_may_record_an_upload(browser, add, uid):
     pid = add(testers=[uid["tara"]])
     for name in ("tara", "vik"):

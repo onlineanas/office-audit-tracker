@@ -19,7 +19,7 @@ NEW = f"(NOT {CLOSED} AND json_extract(p.data,'$.ambak_audit_number') IS NULL)"
 CHANGED = "(p.to_upload!='[]')"                 # only projects with a number get these marks, closed ones too
 STEPS = {"to_register": NEW, "to_update": CHANGED, "at_cert": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED})", "closed": CLOSED,
          "scheduled": f"(NOT {CLOSED} AND json_extract(p.data,'$.audit_progress')='Not Started')",
-         "ready": f"(NOT {CLOSED} AND NOT {NEW} AND json_extract(p.data,'$.overall_status')='Completed')",
+         "ready": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED} AND json_extract(p.data,'$.overall_status')='Completed')",
          "register_now": f"({NEW} AND COALESCE(p.start_date,'')<=?)"}        # the only one with a value to bind: today
 
 
@@ -277,9 +277,11 @@ class Model:
             con.executemany(
                 "INSERT INTO changes(project_id,version,user_id,user_name,at,action,field,old,new) VALUES(?,?,?,?,?,'changed',?,?,?)",
                 [(pid, version, user["id"], user["full_name"], t, k, old.get(k) or "", new[k] or "") for k in changed])
-            # The first number, and closing, mean that CERT has the details as they are now.
+            # The first number, and closing, mean that CERT has the details as this person saw them.
+            # What someone else changed after they opened the page stays marked.
+            seen = version if base_version == p["version"] else base_version
             closing = AMBAK in changed and new[AMBAK] == "Finalized"
-            self._set_uploaded(con, pid, None if not data.get(NUMBER) else version if registered or closing else p["cert_version"], data)
+            self._set_uploaded(con, pid, None if not data.get(NUMBER) else seen if registered or closing else p["cert_version"], data)
         return [self.label(k) for k in changed]
 
     def set_archived(self, con, user, pid, archived):
