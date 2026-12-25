@@ -34,11 +34,13 @@ jobs:
       - name: Install it with downloads blocked
         run: |
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 api.nuget.org`n127.0.0.1 pypi.org`n127.0.0.1 files.pythonhosted.org"
+          # Another program already uses the usual ports
+          $squat = 8443, 8080 | ForEach-Object { $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, $_); $l.Start(); $l }
           $p = Start-Process dist\AuditTracker-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES' -Wait -PassThru
           Get-Content "$env:ProgramData\AuditTracker-install.log"
           if ($p.ExitCode) { throw "Setup ended with $($p.ExitCode)" }
           $pw = (Select-String 'Password: (.+)' "$env:ProgramData\AuditTracker\FIRST-LOGIN.txt").Matches[0].Groups[1].Value
-          & "$env:ProgramFiles\AuditTracker\runtime\python.exe" installers\check_install.py https://localhost:8443 $pw
+          & "$env:ProgramFiles\AuditTracker\runtime\python.exe" installers\check_install.py https://localhost:9443 $pw
           if ($LASTEXITCODE) { exit 1 }
       - name: Remove it from Windows Settings, keeping the data
         run: |

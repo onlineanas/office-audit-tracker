@@ -20,6 +20,7 @@ jobs:
       - name: Bandit
         run: bandit -q -r app manage.py -ll
       - name: Semgrep, OWASP Top Ten and Python rules
+        if: always()
         run: semgrep scan --metrics=off --config p/owasp-top-ten --config p/python --config p/flask --config p/javascript --config p/secrets --error app manage.py
 
   attack:
@@ -41,7 +42,7 @@ jobs:
           python installers/scan_login.py /tmp/t > /tmp/zap/cookie
       - name: OWASP ZAP attacks the running app as a signed-in admin
         run: |
-          docker run --rm --network host -v /tmp/zap:/zap/wrk ghcr.io/zaproxy/zaproxy:stable zap-full-scan.py -t http://localhost:8443/projects -m 5 -T 25 -I -j=false \
+          docker run --rm --network host -v /tmp/zap:/zap/wrk ghcr.io/zaproxy/zaproxy:stable zap-full-scan.py -t http://localhost:8443/projects -m 5 -T 25 -I \
             -J zap.json -w zap.md -z "-config replacer.full_list(0).description=a -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=$(cat /tmp/zap/cookie) -config globalexcludeurl.url_list.url(0).regex=^.*/(logout|password).*$ -config globalexcludeurl.url_list.url(0).enabled=true" || true
           test -s /tmp/zap/zap.json
       - name: Result

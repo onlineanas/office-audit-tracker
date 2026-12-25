@@ -9,7 +9,7 @@ APP_DIR = Path(__file__).resolve().parent
 VERSION = "1.1.0"
 
 DEFAULTS = {
-    "host": "0.0.0.0",              # listen on the whole office network
+    "host": "0.0.0.0",              # listen on the whole office network  # nosec B104
     "port": 8443,
     "https": True,
     "http_redirect_port": 8080,     # sends http:// visitors to https://; 0 turns it off

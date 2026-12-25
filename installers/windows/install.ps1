@@ -72,6 +72,15 @@ try {
     # Only Windows itself, administrators and the tracker's own low-privilege account can open it.
     Run icacls $Data /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-19:(OI)(CI)M' /Q
     Run $Python (Join-Path $App 'manage.py') --data $Data check
+    if (-not $upgrade) {
+        # A new installation moves to a free port when another program already uses the usual one.
+        $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | ForEach-Object LocalPort)
+        $file = Join-Path $Data 'config.json'
+        $new = Get-Content $file -Raw | ConvertFrom-Json
+        if ($busy -contains $new.port) { $new.port = 9443, 10443, 18443, 28443 | Where-Object { $busy -notcontains $_ } | Select-Object -First 1 }
+        if ($busy -contains $new.http_redirect_port) { $new.http_redirect_port = 0 }
+        [IO.File]::WriteAllText($file, ($new | ConvertTo-Json))
+    }
     $crt = Join-Path $Data 'certificate.crt'
     if (-not (Test-Path $crt)) { Run $Python (Join-Path $App 'manage.py') --data $Data new-certificate }
     Import-Certificate -FilePath $crt -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
