@@ -8,16 +8,18 @@ from .db import meta, now, set_meta, tx
 LIMITS = {"text": 300, "suggest": 300, "choice": 100, "date": 40, "long": 5000, "versions": 5000}
 CUSTOM_GROUP = "More details"
 NUMBER, AMBAK = "ambak_audit_number", "ambak_status"
-NOT_FOR_CERT = {NUMBER, AMBAK, "remarks", "stage", "testers"}      # a change here needs no new upload
+FROM_CERT = {NUMBER, AMBAK, "certificate_status", "certificate_number"}     # known only after a project is registered
+NOT_FOR_CERT = {NUMBER, AMBAK, "overall_status", "remarks", "stage", "testers"}      # a change here needs no new upload
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
 
 
 # Where a project stands with CERT, as fixed SQL.
 CLOSED = "(COALESCE(json_extract(p.data,'$.ambak_status'),'')='Finalized')"
 NEW = f"(NOT {CLOSED} AND json_extract(p.data,'$.ambak_audit_number') IS NULL)"
-CHANGED = f"(NOT {CLOSED} AND NOT {NEW} AND p.to_upload!='[]')"
+CHANGED = "(p.to_upload!='[]')"                 # only projects with a number get these marks, closed ones too
 STEPS = {"to_register": NEW, "to_update": CHANGED, "at_cert": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED})", "closed": CLOSED,
          "scheduled": f"(NOT {CLOSED} AND json_extract(p.data,'$.audit_progress')='Not Started')",
+         "ready": f"(NOT {CLOSED} AND NOT {NEW} AND json_extract(p.data,'$.overall_status')='Completed')",
          "register_now": f"({NEW} AND COALESCE(p.start_date,'')<=?)"}        # the only one with a value to bind: today
 
 
@@ -41,8 +43,8 @@ def clean_text(value):
 
 
 class Model:
-    def __init__(self, stages, fields, assign=False):
-        self.stages, self.base, self.assign = stages, fields, assign
+    def __init__(self, stages, fields, assign=False, managers_register=False):
+        self.stages, self.base, self.assign, self.managers_register = stages, fields, assign, managers_register
         self._use([], {})
 
     def _use(self, custom, labels):
@@ -112,6 +114,8 @@ class Model:
             return text, f"Too long: {len(text)} characters, the limit is {LIMITS[f['type']]}."
         if text and f.get("aliases"):
             text = next((v for k, v in f["aliases"].items() if k.casefold() == text.casefold()), text)
+        if f.get("none") and text.casefold() == f["none"].casefold():
+            return f["none"], None          # left out on purpose
         if text and f.get("options"):
             match = next((o for o in f["options"] if o.casefold() == text.casefold()), None)
             if match:
@@ -197,7 +201,7 @@ class Model:
         """A hint, not an error: one code can cover several audits."""
         code = values.get("project_code")
         rows = con.execute("SELECT id FROM projects WHERE id!=? AND archived=0 AND lower(json_extract(data,'$.project_code'))=lower(?) LIMIT 3",
-                           (pid, code)).fetchall() if code else []
+                           (pid, code)).fetchall() if code and code != self.by_key["project_code"].get("none") else []
         return f"The project code {code} is also used by project {', '.join(str(r['id']) for r in rows)}" if rows else None
 
     def add(self, con, user, values, stage, tester_ids=(), action="added"):
@@ -295,12 +299,18 @@ class Model:
         """The colour of the row."""
         return "closed" if p["data"].get(AMBAK) == "Finalized" else "scheduled" if p["data"].get("audit_progress") == "Not Started" else ""
 
+    def colour(self, p, today):
+        """The colour of the row in the list. A change CERT does not have yet wins, so it is never hidden."""
+        state = self.state(p)
+        due = not p["data"].get(NUMBER) and state != "closed" and (p["start_date"] or "") <= today.isoformat()
+        return state if self.stages else "pending" if p["to_upload"] else "new" if due else state
+
     def missing(self, values):
         """Details CERT needs that are not filled in yet."""
         return [f["label"] for f in self.base if f.get("cert") and not values.get(f["key"])]
 
     def fill_start_dates(self, con):
-        """Once, for projects saved before 1.1.0."""
+        """Once, for projects saved before 1.0.1."""
         if meta(con, "start_dates"):
             return
         with tx(con):
@@ -308,19 +318,19 @@ class Model:
                 self._index(con, r["id"], json.loads(r["data"]), r["stage"])
             set_meta(con, "start_dates", "1")
 
-    def _changed_since(self, con, pid, version, data):
-        """Office columns that differ from what was last uploaded."""
+    def changed_since(self, con, pid, version, data):
+        """{office column: value at the last upload} for those that differ now."""
         if version is None:
-            return []
+            return {}
         was = {}
         for c in con.execute("SELECT field,old FROM changes WHERE project_id=? AND version>? AND field IS NOT NULL ORDER BY id", (pid, version)):
             was.setdefault(c["field"], c["old"])
-        return [f["key"] for f in self.base if f["key"] in was and f["key"] not in NOT_FOR_CERT
-                and (data.get(f["key"]) or "") != (was[f["key"]] or "")]
+        return {f["key"]: was[f["key"]] for f in self.base if f["key"] in was and f["key"] not in NOT_FOR_CERT
+                and (data.get(f["key"]) or "") != (was[f["key"]] or "")}
 
     def _set_uploaded(self, con, pid, version, data):
         con.execute("UPDATE projects SET cert_version=?, to_upload=? WHERE id=?",
-                    (version, json.dumps(self._changed_since(con, pid, version, data)), pid))
+                    (version, json.dumps(list(self.changed_since(con, pid, version, data))), pid))
 
     def uploaded(self, con, user, pid, version):
         """The details as they were at `version` are now at CERT. Anything changed after that stays marked."""

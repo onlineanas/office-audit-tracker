@@ -106,10 +106,11 @@
   {% elif f.type == 'date' %}
   <input type="date" {{ aria|safe }} value="{{ value }}" min="1990-01-01" max="2100-12-31">
   {% else %}
-  <input type="text" {{ aria|safe }} value="{{ value }}" maxlength="300" autocomplete="off"{% if k in suggest %} list="{{ k }}-list"{% endif %}{% if f.required %} required{% endif %}>
+  <input type="text" {{ aria|safe }} value="{{ '' if f.none and value == f.none else value }}" maxlength="300" autocomplete="off"{% if k in suggest %} list="{{ k }}-list"{% endif %}{% if f.required %} required{% endif %}>
   {% if k in suggest %}<datalist id="{{ k }}-list">{% for o in suggest[k] %}<option value="{{ o }}"></option>{% endfor %}</datalist>{% endif %}
   {% endif %}
   <div>
+  {% if f.none %}<input type="hidden" name="{{ k }}_shown" value="1"><label class="tick"><input type="checkbox" name="{{ k }}_none" value="1" data-none="{{ k }}"{% if value == f.none %} checked{% endif %}> {{ f.none }}</label>{% endif %}
   {% if f.type == 'versions' %}<button type="button" class="link add-version" data-for="{{ k }}" hidden>Add next version</button>{% endif %}
   {% if f.copy_from %}<button type="button" class="link copy-from" data-from="{{ f.copy_from }}" data-for="{{ k }}" hidden>Same as {{ model.label(f.copy_from)|lower }}</button>{% endif %}
   <small id="{{ k }}-help">{% if err %}<span class="err">{{ err }}</span>{% elif f.hint %}{{ f.hint }}{% endif %}</small>

@@ -37,19 +37,19 @@ def test_every_route_is_covered_by_a_check(app):
     assert {re.sub(r"<.+?>", "#", r) for r in rules} <= known
 
 
-@pytest.mark.parametrize("name", ["mona", "tara", "vik"])
+@pytest.mark.parametrize("name", ["mona", "rita", "tara", "vik"])
 def test_roles_are_enforced_on_the_server(browser, add, name):
     add()
     b = browser(name)
-    for url in ADMIN + ([] if name == "mona" else STAFF):
+    for url in ADMIN + ([] if name in ("mona", "rita") else STAFF):
         assert b.get(url).status_code == 403, url
     token = b.token()
     for url, need in POSTS.items():
-        if need == "admin" or name != "mona":
+        if need == "admin" or name not in ("mona", "rita"):
             assert b.post(url, {"username": "x", "role": "admin"}, token=token).status_code == 403, url
 
 
-@pytest.mark.parametrize("name,own,other", [("boss", 302, 302), ("mona", 302, 302), ("tara", 302, 403), ("vik", 403, 403)])
+@pytest.mark.parametrize("name,own,other", [("boss", 302, 302), ("mona", 302, 302), ("rita", 302, 302), ("tara", 302, 403), ("vik", 403, 403)])
 @pytest.mark.work
 def test_who_may_change_a_project(browser, add, uid, con, name, own, other):
     """The whole permission table of section 3, for a project assigned to tara and one that is not."""

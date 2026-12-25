@@ -1,6 +1,6 @@
 # Security test report
 
-Version 1.1.0, tested 26 December 2026. The tests run with `python -m pytest`; the code scans run with them on GitHub, and the attack scan in the workflow `Attack scan`.
+Version 1.0.1, tested 26 December 2026. The tests run with `python -m pytest`; the code scans run with them on GitHub, and the attack scan in the workflow `Attack scan`.
 
 | Threat | Protection | How it was tested | Result |
 |---|---|---|---|

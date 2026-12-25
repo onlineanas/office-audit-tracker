@@ -9,7 +9,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, full_name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK(role IN ('admin','manager','tester','viewer')),
+  role TEXT NOT NULL CHECK(role IN ('admin','manager','auditor','tester','viewer')),
   active INTEGER NOT NULL DEFAULT 1, password_hash TEXT NOT NULL,
   must_change INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL,
   baseline INTEGER NOT NULL DEFAULT 0);
@@ -93,14 +93,35 @@ def tx(con):
     con.execute("COMMIT")
 
 
+def allow_auditor_role(con):
+    """Added in 1.0.1. SQLite cannot change a CHECK, so the users table is copied into a new one."""
+    old = "('admin','manager','tester','viewer')"
+    sql = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'").fetchone()[0]
+    if old not in sql:
+        return
+    body = sql[sql.index("("):].replace(old, "('admin','manager','auditor','tester','viewer')")
+    con.execute("PRAGMA foreign_keys=OFF")
+    try:
+        with tx(con):
+            con.execute("CREATE TABLE users_new " + body)
+            con.execute("INSERT INTO users_new SELECT * FROM users")
+            con.execute("DROP TABLE users")
+            con.execute("ALTER TABLE users_new RENAME TO users")
+            if con.execute("PRAGMA foreign_key_check").fetchone():
+                raise sqlite3.IntegrityError("users could not be upgraded")
+    finally:
+        con.execute("PRAGMA foreign_keys=ON")
+
+
 def init(folder: Path) -> None:
     con = connect(folder)
     try:
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(SCHEMA)
-        if "temp_until" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:     # added in 1.1.0
+        allow_auditor_role(con)
+        if "temp_until" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:     # added in 1.0.1
             con.execute("ALTER TABLE users ADD COLUMN temp_until REAL")
-        if "cert_version" not in {r["name"] for r in con.execute("PRAGMA table_info(projects)")}:  # added in 1.1.0
+        if "cert_version" not in {r["name"] for r in con.execute("PRAGMA table_info(projects)")}:  # added in 1.0.1
             con.execute("ALTER TABLE projects ADD COLUMN cert_version INTEGER")         # version last uploaded to CERT
             con.execute("ALTER TABLE projects ADD COLUMN to_upload TEXT NOT NULL DEFAULT '[]'")    # fields changed since then
             con.execute("ALTER TABLE projects ADD COLUMN start_date TEXT")              # start of the latest version

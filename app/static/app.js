@@ -89,6 +89,14 @@ $$(".copy-from").forEach(b => {
   });
 });
 
+// "Not assigned" instead of a value.
+$$("input[data-none]").forEach(b => {
+  const box = document.getElementById(b.dataset.none);
+  const set = () => { box.disabled = b.checked; };
+  b.addEventListener("change", set);
+  set();
+});
+
 // Do not lose typing by leaving the page.
 const guard = $("form[data-guard]");
 if (guard) {

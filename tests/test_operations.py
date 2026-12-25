@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import socket
+import sqlite3
 import ssl
 import subprocess
 import sys
@@ -15,7 +16,7 @@ from pathlib import Path
 import pytest
 from conftest import text
 
-from app import backup, db
+from app import backup, create_app, db
 from app.config import load_config
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -185,3 +186,22 @@ def test_ten_thousand_projects_stay_quick(app, browser, con, uid):
         took[url] = round(time.time() - t, 2)
         assert took[url] < limit, took
     print("\n10,000 projects, seconds:", took)
+
+
+def test_users_of_an_older_version_are_kept_when_the_auditor_role_is_added(folder):
+    create_app(folder)
+    con = db.connect(folder)
+    con.execute("PRAGMA foreign_keys=OFF")
+    sql = con.execute("SELECT sql FROM sqlite_master WHERE name='users'").fetchone()[0].replace("'auditor',", "")
+    con.executescript("ALTER TABLE users RENAME TO gone;" + sql + ";INSERT INTO users SELECT * FROM gone;DROP TABLE gone;")
+    before = [tuple(r) for r in con.execute("SELECT * FROM users")]
+    con.close()
+    for _ in range(2):
+        create_app(folder)
+    con = db.connect(folder)
+    assert before and [tuple(r) for r in con.execute("SELECT * FROM users")] == before
+    con.execute("UPDATE users SET role='auditor'")
+    assert not con.execute("PRAGMA foreign_key_check").fetchall()
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("UPDATE users SET role='king'")
+    con.close()

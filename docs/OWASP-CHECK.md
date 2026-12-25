@@ -4,11 +4,11 @@ The app was reviewed against the 14 areas of the OWASP Secure Coding Practices Q
 
 | Area | Result | How |
 |---|---|---|
-| 1. Input validation | Met | All values are checked on the server in one place (`Model.clean`): type, length, allowed choices, real dates. Control characters are removed. Redirect targets are limited to this site |
+| 1. Input validation | Met | All values are checked on the server in one place (`Model.clean`, with the entry boxes in `entry.py` and the CERT rules in `check_process`): type, length, allowed choices, real dates. Control characters are removed. Redirect targets are limited to this site |
 | 2. Output encoding | Met | Jinja escapes everything shown. Excel cells are written as text. The content security policy blocks inline script as a second barrier |
 | 3. Authentication and passwords | Met, with gaps | scrypt hashes; same answer for every failed sign-in; lock after 5 failures; at least 12 characters; one-time passwords expire after 7 days; changing a password needs the current one; users are told about failed sign-ins on their account. **Gaps:** no second factor, and no list of passwords already used before |
 | 4. Session management | Met | 256-bit random tokens, new at each sign-in, stored as digests; Secure, HttpOnly, SameSite cookies; ended on sign-out, password change and disabling; idle and total limits; form tokens. **Choice:** the same user may be signed in on several devices |
-| 5. Access control | Met | Everything needs sign-in unless listed as open. Roles are read from the database at every request. Testers are limited per project and per field |
+| 5. Access control | Met | Everything needs sign-in unless listed as open. Roles are read from the database at every request. Only admins and managers change projects; with assigned testers switched on, those are limited per project and per field |
 | 6. Cryptography | Met | Only standard libraries; random values from the operating system; the certificate key is readable by the service only |
 | 7. Errors and logging | Met | Plain messages with a reference, details only in the server log. Successes and failures are logged. Logs cannot be changed through the app and hold no passwords or session tokens |
 | 8. Data protection | Met, with a gap | Low-privilege service account; closed data folder; pages are not cached. **Gap:** the database and backups are not encrypted, so BitLocker is needed |
@@ -19,7 +19,7 @@ The app was reviewed against the 14 areas of the OWASP Secure Coding Practices Q
 | 13. Memory | Not applicable | Python manages memory. Uploads, rows and request sizes are limited |
 | 14. General coding | Met | No `eval`, shell commands or unsafe unpacking in the app; updates of shared data are locked; code scanned by Bandit and Semgrep |
 
-## Found in the review for version 1.1 and fixed
+## Found in the review for version 1.0.1 and fixed
 
 | Fault | Effect | Fix |
 |---|---|---|

@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app import auth, create_app, db  # noqa: E402
 from app.config import APP_DIR  # noqa: E402
+from app.projects import FROM_CERT  # noqa: E402
 
 PW = "correct-horse-42"
 BASE = "https://localhost"
@@ -62,7 +63,7 @@ def app(folder, request):
     app = create_app(folder)
     con = db.connect(folder)
     with db.tx(con):
-        for name, role in (("boss", "admin"), ("mona", "manager"), ("tara", "tester"), ("theo", "tester"), ("vik", "viewer")):
+        for name, role in (("boss", "admin"), ("mona", "manager"), ("rita", "auditor"), ("tara", "tester"), ("theo", "tester"), ("vik", "viewer")):
             uid, _ = auth.create_user(con, name, name.title() + " Test", role, PW)
             con.execute("UPDATE users SET must_change=0 WHERE id=?", (uid,))
     con.close()
@@ -92,14 +93,20 @@ def browser(app):
 
 
 @pytest.fixture
-def add(browser):
-    """Add a project as the manager and return its id."""
-    mona = browser("mona")
+def add(app, browser, con):
+    """Add a project as HR and return its id. What comes from CERT is stored directly, as an import does."""
+    mona, model = browser("mona"), app.config["MODEL"]
 
     def go(testers=(), **values):
-        data = {"project_name": "ACME/WEB/PORTAL", "client_name": "Acme Example Ltd", "stage": "Proposal", "testers_shown": "1",
-                "testers": [str(t) for t in testers], **values}
-        r = mona.post("/projects/new", data)
+        data = {"project_name": "ACME/WEB/PORTAL", "client_name": "Acme Example Ltd", **values}
+        if set(data) & FROM_CERT:
+            who = con.execute("SELECT * FROM users WHERE username='mona'").fetchone()
+            stage = data.pop("stage", "Proposal") if model.stages else ""
+            values, errors = model.clean(data)
+            assert not errors
+            with db.tx(con):
+                return model.add(con, who, values, stage, testers)
+        r = mona.post("/projects/new", {"stage": "Proposal", "testers_shown": "1", "testers": [str(t) for t in testers], **data})
         assert r.status_code == 302, text(r)
         return int(r.location.rsplit("/", 1)[1])
     return go

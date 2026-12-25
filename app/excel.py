@@ -18,8 +18,8 @@ from .projects import clean_text
 MAX_ROWS, MAX_COLS, MAX_UNPACKED = 10_000, 100, 150 * 1024 * 1024
 
 
-# Row colours, the same as --closed, --scheduled and --mark in static/style.css.
-FILLS = {k: PatternFill("solid", fgColor=c) for k, c in {"closed": "D3EDBF", "scheduled": "DCE8F8", "changed": "FFF0A6"}.items()}
+# Row colours, the same as --new, --pending, --closed, --scheduled and --mark in static/style.css.
+FILLS = {k: PatternFill("solid", fgColor=c) for k, c in {"new": "ECE2F8", "pending": "FFF9D6", "closed": "D3EDBF", "scheduled": "DCE8F8", "changed": "FFE27A"}.items()}
 
 
 class ImportProblem(Exception):
@@ -65,8 +65,9 @@ def _lines(value, width):
     return sum(max(1, math.ceil(len(part) * 1.05 / max(width - 1, 1))) for part in value.split("\n"))
 
 
-def export(template, model, projects, details=False, local=lambda s: s):
-    wb = openpyxl.load_workbook(template)
+def export(template, model, projects, extra=False, local=lambda s: s):
+    """The office template with the projects filled in and nothing else, or with `extra` also colours, added fields and a second sheet."""
+    wb = openpyxl.load_workbook(template, rich_text=True)       # some headings are bold only in part
     ws = wb.worksheets[0]
     found = find_header([[c.value for c in r] for r in ws.iter_rows(min_row=1, max_row=20)], model)
     if not found:
@@ -75,7 +76,7 @@ def export(template, model, projects, details=False, local=lambda s: s):
     first = head + 2
     slno = next((c.column for c in ws[head + 1] if norm(c.value) == "sl no"), None)
     ncols = max([c + 1 for c in cols] + [slno or 1])
-    for f in model.fields:          # fields added in the app follow the office columns, in the same style
+    for f in model.fields if extra else []:         # fields added in the app follow the office columns, in the same style
         if f.get("custom") and f["key"] not in cols.values():
             ncols += 1
             cols[ncols - 1] = f["key"]
@@ -92,11 +93,11 @@ def export(template, model, projects, details=False, local=lambda s: s):
     base = ws.row_dimensions[first].height or 15
     for n, p in enumerate(projects, 1):
         r, need = first + n - 1, 1
-        fill = FILLS.get(model.state(p))
+        fill = FILLS.get(model.colour(p, date.today())) if extra else None
         for c in range(1, ncols + 1):
             cell = ws.cell(r, c)
             cell._style = copy(styles[c])
-            colour = FILLS["changed"] if cols.get(c - 1) in p["to_upload"] else fill
+            colour = FILLS["changed"] if extra and cols.get(c - 1) in p["to_upload"] else fill
             if colour:
                 cell.fill = colour
         if slno:
@@ -111,14 +112,14 @@ def export(template, model, projects, details=False, local=lambda s: s):
                 cell.value = datetime.fromisoformat(value)
                 continue
             _put(cell, value)
-            if "\n" in value and not wraps[c + 1]:
+            if extra and "\n" in value and not wraps[c + 1]:
                 a = copy(cell.alignment)
                 a.wrap_text = True
                 cell.alignment = a
             if wraps[c + 1] or "\n" in value:
                 need = max(need, _lines(value, widths[c + 1]))
         ws.row_dimensions[r].height = min(409, max(base, need * 15 + 6))
-    if details:
+    if extra:
         _details_sheet(wb, model, projects, set(cols.values()), local)
     wb.properties.creator = "Audit Tracker"
     out = io.BytesIO()

@@ -3,6 +3,7 @@ name: Setup file
 # when the version in app/config.py is new.
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: write

@@ -13,7 +13,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from .db import now, tx
 
 ROLES = {
-    "admin": "Admin", "manager": "Manager", "tester": "Tester", "viewer": "Viewer"}
+    "admin": "Admin", "manager": "HR", "auditor": "Auditor", "tester": "Tester", "viewer": "Others"}
+MANAGERS = ("admin", "manager", "auditor")       # may add and change projects
 
 
 def roles(model, keep=None):
@@ -22,8 +23,9 @@ def roles(model, keep=None):
 
 
 ROLE_HELP = {
-    "admin": "Everything, including users and the activity log",
-    "manager": "Add, edit, register, close, import and export projects",
+    "admin": "Everything, including users, roles, fields and the activity log",
+    "manager": "HR team and project managers: add and edit projects, start re-verifications and close. Not the AMBAK number or CERT updates",
+    "auditor": "The person who reports to CERT: everything HR can do, registers projects, enters the AMBAK number and marks changes as updated at CERT",
     "tester": "View and export; update status, report dates and remarks on own projects",
     "viewer": "View and export only"}
 MAX_FAILS, MAX_IP_FAILS, LOCK_SECONDS = 5, 30, 300
@@ -36,11 +38,16 @@ _dummy_hash = generate_password_hash(secrets.token_hex(16))
 
 
 def is_manager():
-    return g.user["role"] in ("admin", "manager")
+    return g.user["role"] in MANAGERS
 
 
 def is_admin():
     return g.user["role"] == "admin"
+
+
+def may_register():
+    """May register a project with CERT and enter its AMBAK number."""
+    return g.user["role"] in ("admin", "auditor") or (is_manager() and current_app.config["MODEL"].managers_register)
 
 
 def role_required(*roles):

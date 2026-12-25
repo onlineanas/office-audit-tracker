@@ -83,9 +83,10 @@ def test_invalid_values_are_refused_and_typing_is_kept(browser, con, bad, msg):
 
 def test_audit_number_is_unique(browser, add):
     pid = add(ambak_audit_number="AUD1")
-    r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal", "ambak_audit_number": "aud1"})
+    other = add(project_name="OTHER")
+    r = browser("rita").post(f"/projects/{other}/edit", {"version": "1", "ambak_audit_number": "aud1"})
     assert r.status_code == 400 and f"Project {pid} already has this number" in text(r)
-    assert browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "AUD1", "remarks": "x"}).status_code == 302
+    assert browser("rita").post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "AUD1", "remarks": "x"}).status_code == 302
 
 
 def test_two_people_editing_different_fields_both_win(browser, add):
@@ -111,7 +112,7 @@ def test_two_people_editing_the_same_field_are_told(browser, add, con):
 def test_audit_number_stays_unique_when_editing(browser, add):
     add(ambak_audit_number="AUD1")
     pid = add(ambak_audit_number="AUD2")
-    r = browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "AUD1", "remarks": "keep me"})
+    r = browser("rita").post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "AUD1", "remarks": "keep me"})
     assert r.status_code == 400 and "already has this number" in text(r) and "keep me" in text(r)
 
 
@@ -177,7 +178,15 @@ def test_list_form_and_project_page_follow_the_excel_sheet(browser, add):
     pid = add()
     assert shown(text(m.get("/projects")), r"<th scope=\"col\".*?</th>")[:22] == office
     assert shown(text(m.get(f"/projects/{pid}")), r"<dt>(.*?)</dt>") == office
-    assert shown(text(m.get("/projects/new")), r"<label for=.*?</label>|<span class=\"label\".*?</span>")[:22] == office
+    form = r"<label for=.*?</label>|<span class=\"label\".*?</span>"
+    assert shown(text(m.get(f"/projects/{pid}/edit")), form)[:22] == office
+    # what CERT issues later is not asked for when a project is added
+    assert shown(text(m.get("/projects/new")), form) == [h for h in office if not re.match("AMBAK|Certificate", h)]
+
+
+def test_a_project_cannot_be_closed_without_its_number(browser, add):
+    pid = add()
+    assert "Enter the AMBAK number before closing" in text(browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "ambak_status": "Finalized"}))
 
 
 def test_short_list_is_remembered(browser, add):
@@ -306,7 +315,7 @@ def in_list(b, view):
 
 def test_new_project_waits_for_its_ambak_number(browser, add, con):
     pid = add(ambak_status="Not Included")
-    m, v = browser("mona"), browser("vik")
+    m, v = browser("rita"), browser("vik")
     assert in_list(v, "to_register") and not in_list(v, "to_update") and not in_list(v, "at_cert")
     assert m.post(f"/projects/{pid}/cert", {"version": "1", "number": " "}, follow=True).status_code == 200
     assert in_list(v, "to_register")
@@ -321,7 +330,7 @@ def test_new_project_waits_for_its_ambak_number(browser, add, con):
 
 def test_changes_stay_marked_until_uploaded_to_cert(browser, add, con):
     pid = add(ambak_audit_number="AUD1", auditor_names="Version 1 - Tara")
-    m, v = browser("mona"), browser("vik")
+    m, v = browser("rita"), browser("vik")
     m.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "internal note"})
     assert in_list(v, "at_cert")                                # remarks are not sent to CERT
     m.post(f"/projects/{pid}/edit", {"version": "2", "auditor_names": "Version 1 - Tara\nVersion 2 - Theo"})
@@ -332,10 +341,13 @@ def test_changes_stay_marked_until_uploaded_to_cert(browser, add, con):
     assert in_list(v, "at_cert")                                # put back as it was
     m.post(f"/projects/{pid}/edit", {"version": "4", "auditor_names": "Version 1 - Tara\nVersion 2 - Theo"})
     m.post(f"/projects/{pid}/edit", {"version": "5", "client_name": "Changed while uploading"})
+    assert browser("mona").post(f"/projects/{pid}/cert", {"version": "6"}).status_code == 403       # HR cannot clear the mark
+    page = text(v.get(f"/projects/{pid}")).split('class="was"')[1].split("</table>")[0]
+    assert "<td>Acme Example Ltd</td><td>Changed while uploading</td>" in page       # old and new, before marking
     m.post(f"/projects/{pid}/cert", {"version": "5"})           # the page showed version 5
     assert json.loads(con.execute("SELECT to_upload FROM projects").fetchone()[0]) == ["client_name"]
     m.post(f"/projects/{pid}/cert", {"version": "7"})
-    assert in_list(v, "at_cert") and "marked it as uploaded to CERT" in text(v.get(f"/projects/{pid}"))
+    assert in_list(v, "at_cert") and "marked it as updated at CERT" in text(v.get(f"/projects/{pid}"))
     for bad in ("", "x", "-1", "9999999999"):
         assert m.post(f"/projects/{pid}/cert", {"version": bad}).status_code == 400
 
@@ -363,7 +375,7 @@ def test_imported_rows_with_a_number_are_already_at_cert(app, con):
     with db.tx(con):
         model.add(con, boss, {"project_name": "A", "ambak_audit_number": "1"}, "", action="imported")
         model.add(con, boss, {"project_name": "B"}, "", action="imported")
-    assert model.upload_counts(con, date.today()) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1, "closed": 0, "scheduled": 0, "register_now": 1}
+    assert model.upload_counts(con, date.today()) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1, "closed": 0, "scheduled": 0, "ready": 0, "register_now": 1}
 
 
 def test_no_stages_or_deadline_tracking(browser, add):
@@ -432,8 +444,7 @@ def test_text_that_does_not_fit_the_boxes_stays_editable(browser, add, values, b
     ({"auditee_contact_shown": "1", "auditee_contact_name": "", "auditee_contact_role": "Head", "auditee_contact_email": ""}, "Write the name too"),
     (rows((1, "A", "2026-02-05", "2026-02-01", "")), "Version 1 ends before it starts"), (rows((1, "A", "", "2026-02-01", "")), "Version 1 needs a start date"),
     (rows((1, "A", "", "", ""), (1, "B", "", "", "")), "Version 1 is there twice"), (rows(("x", "A", "", "", "")), "needs a number"),
-    (rows((1, "A", "2026-02-31", "", "")), "a date that does not exist"),
-    ({"ambak_status": "Finalized"}, "Enter the AMBAK number before closing")])
+    (rows((1, "A", "2026-02-31", "", "")), "a date that does not exist")])
 def test_mistakes_in_the_boxes_are_explained(browser, con, bad, msg):
     r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "remarks": "keep me", **bad})
     assert r.status_code == 400 and msg in text(r) and "keep me" in text(r)
@@ -469,11 +480,11 @@ def test_registration_list_follows_the_start_date(browser, add):
 
 def test_closing_a_project(browser, add, con):
     pid = add(audit_progress="Audit Started")
-    m, v = browser("mona"), browser("vik")
+    m, v = browser("rita"), browser("vik")
     assert "AMBAK number before closing" in text(m.post(f"/projects/{pid}/cert", {"version": "1", "do": "close"}, follow=True))
     m.post(f"/projects/{pid}/cert", {"version": "1", "number": "AUD1"})
     m.post(f"/projects/{pid}/edit", {"version": "2", "audit_scope": "https://new.example.com"})
-    assert "Upload the changed details" in text(m.post(f"/projects/{pid}/cert", {"version": "3", "do": "close"}, follow=True))
+    assert "have to be updated at CERT first" in text(m.post(f"/projects/{pid}/cert", {"version": "3", "do": "close"}, follow=True))
     m.post(f"/projects/{pid}/cert", {"version": "3"})
     assert v.post(f"/projects/{pid}/cert", {"version": "4", "do": "close"}).status_code == 403
     m.post(f"/projects/{pid}/cert", {"version": "4", "do": "close", "certificate_number": "CERT-9"})
@@ -484,6 +495,106 @@ def test_closing_a_project(browser, add, con):
     assert 'id="add-version"' not in text(m.get(f"/projects/{pid}/edit"))
     # a later re-verification opens it again with the same number
     assert '<option selected value="Added">' in text(m.get(f"/projects/{pid}/edit?reverify=1"))
+
+
+def test_managers_do_not_enter_the_ambak_number(browser, add, con):
+    pid = add()
+    m, r = browser("mona"), browser("rita")
+    page = text(m.get(f"/projects/{pid}"))
+    assert "To register with CERT" in page and "Save number" not in page and "Save number" in text(r.get(f"/projects/{pid}"))
+    assert 'name="ambak_audit_number"' not in text(m.get("/projects/new")) and 'name="ambak_audit_number"' in text(r.get(f"/projects/{pid}/edit"))
+    assert m.post(f"/projects/{pid}/cert", {"version": "1", "number": "X"}).status_code == 403
+    assert m.post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "X"}).status_code == 403
+    assert m.post("/projects/new", {"project_name": "P", "client_name": "C", "ambak_audit_number": "X"}).status_code == 400
+    page = m.post("/import", {"cells": "Mirox Project Name\tClient Name\tAMBAK Audit Number\nA\tB\tX9"}).location
+    assert "You cannot bring in AMBAK Audit Number" in text(m.get(page))
+    m.post(page)
+    assert "X9" not in "".join(x[0] for x in con.execute("SELECT data FROM projects")) and con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 2
+    assert r.post(f"/projects/{pid}/cert", {"version": "1", "number": "X"}).status_code == 302
+    assert stored(con, pid)["ambak_audit_number"] == "X"
+    assert r.get("/users").status_code == r.get("/activity").status_code == 403
+
+
+def test_a_new_project_is_not_asked_for_what_cert_issues(browser, con):
+    for name in ("mona", "rita", "boss"):
+        b = browser(name)
+        page = text(b.get("/projects/new"))
+        assert not re.search(r'name="(ambak_audit_number|ambak_status|certificate_number|certificate_status)"', page)
+        for key in ("ambak_audit_number", "ambak_status", "certificate_number", "certificate_status"):
+            assert b.post("/projects/new", {"project_name": "P", "client_name": "C", key: "Added"}).status_code == 400
+    assert browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C"}).status_code == 302
+    assert stored(con, 1)["ambak_status"] == "Not Included"
+
+
+def test_managers_may_register_when_the_office_wants_that(browser, app, add, con):
+    app.config["MODEL"].managers_register = True
+    pid = add()
+    browser("mona").post(f"/projects/{pid}/cert", {"version": "1", "number": "X"})
+    assert stored(con, pid)["ambak_audit_number"] == "X"
+
+
+def test_finished_projects_are_closed_with_their_final_scope(browser, add, con):
+    pid = add(ambak_audit_number="AUD1", audit_scope="https://old.example.com", audit_progress="Audit Started", overall_status="Ongoing")
+    m, r, v = browser("mona"), browser("rita"), browser("vik")
+    assert "ready to close" in text(m.get(f"/projects/{pid}")) and "Close project" not in text(m.get(f"/projects/{pid}"))
+    assert v.post(f"/projects/{pid}/cert", {"version": "1", "do": "finish"}).status_code == 403
+    m.post(f"/projects/{pid}/cert", {"version": "1", "do": "finish"})
+    assert in_list(v, "ready") and in_list(v, "at_cert") and not in_list(v, "to_update")
+    assert "Ready to close" in text(r.get(f"/projects/{pid}"))
+    r.post(f"/projects/{pid}/cert", {"version": "2", "do": "close", "audit_scope": "https://final.example.com"})
+    d = stored(con, pid)
+    assert d["ambak_status"] == "Finalized" and d["audit_scope"] == "https://final.example.com" and not in_list(v, "ready")
+    page = text(v.get(f"/projects/{pid}"))
+    assert "<del>https://old.example.com</del>" in page
+    # a manager starts a re-verification: it is open again, with the same number, and CERT has to be told
+    page = text(m.get(f"/projects/{pid}/edit?reverify=1"))
+    assert 'name="reopen"' in page
+    m.post(f"/projects/{pid}/edit", {"version": "3", "reopen": "1", "audit_progress": "Not Started", "overall_status": "Ongoing",
+                                     **rows((1, "A", PAST, "", ""), (2, "B", SOON, "", ""))})
+    d = stored(con, pid)
+    assert (d["ambak_status"], d["ambak_audit_number"]) == ("Added", "AUD1") and in_list(v, "to_update")
+    assert "Re-verification version 2: pending update to CERT" in text(v.get(f"/projects/{pid}"))
+    r.post(f"/projects/{pid}/cert", {"version": "4"})
+    assert "Version 2 ongoing at CERT" in text(v.get(f"/projects/{pid}"))
+
+
+def test_po_number_and_project_code_can_be_marked_not_assigned(browser, add, con):
+    r = browser("rita")
+    for name in ("P1", "P2"):
+        got = r.post("/projects/new", {"project_name": name, "client_name": "C", "po_number_shown": "1", "po_number_none": "1", "po_number": "typed",
+                                       "project_code_shown": "1", "project_code_none": "1"})
+        assert got.status_code == 302 and "also used" not in text(r.get(got.location))
+    assert [(d["po_number"], d["project_code"]) for d in (stored(con, 1), stored(con, 2))] == [("Not assigned", "Not assigned")] * 2
+    assert 'data-none="po_number" checked' in text(r.get("/projects/1/edit"))
+    r.post("/projects/1/edit", {"version": "1", "po_number_shown": "1", "po_number": "PO-7"})
+    assert stored(con, 1)["po_number"] == "PO-7" and stored(con, 1)["project_code"] == "Not assigned"
+    page = r.post("/import", {"cells": "Mirox Project Name\tClient Name\tMirox Project Code\nP3\tC\tNOT ASSIGNED"}).location
+    r.post(page)
+    assert stored(con, 3)["project_code"] == "Not assigned"
+
+
+def test_whole_row_is_marked_until_cert_is_up_to_date(browser, add, con):
+    later, today_ = f"Version 1 - {LATER:%d-%m-%Y}", f"Version 1 - {date.today():%d-%m-%Y}"
+    ids = {"wait": add(audit_progress="Not Started", auditing_period=later), "due": add(audit_progress="Not Started", auditing_period=today_),
+           "open": add(ambak_audit_number="A1", audit_progress="Audit Started"), "planned": add(ambak_audit_number="A2", audit_progress="Not Started", auditing_period=later),
+           "closed": add(ambak_audit_number="A3", ambak_status="Finalized")}
+    v, m, r = browser("vik"), browser("mona"), browser("rita")
+
+    def colours():
+        for url in ("/projects", "/projects?cols=short"):
+            page = text(v.get(url))
+            got = {k: re.search(rf'<tr class="(\w*)[^>]*>\s*<td class="num">{i}</td>', page)[1] for k, i in ids.items()}
+        return got
+    assert colours() == {"wait": "scheduled", "due": "new", "open": "", "planned": "scheduled", "closed": "closed"}
+    for k in ("open", "planned", "closed"):         # a change shows over blue and green too
+        m.post(f"/projects/{ids[k]}/edit", {"version": "1", "client_name": "New"})
+        for b in (m, r):
+            b.get(f"/projects/{ids[k]}")
+    assert colours() == {"wait": "scheduled", "due": "new", "open": "pending", "planned": "pending", "closed": "pending"}
+    for k in ("open", "planned", "closed"):
+        assert "Mark as updated at CERT" in text(r.get(f"/projects/{ids[k]}")) and "Mark as updated at CERT" not in text(m.get(f"/projects/{ids[k]}"))
+        r.post(f"/projects/{ids[k]}/cert", {"version": "2"})
+    assert colours() == {"wait": "scheduled", "due": "new", "open": "", "planned": "scheduled", "closed": "closed"}
 
 
 @pytest.mark.work
@@ -505,7 +616,7 @@ def test_no_work_assignment(browser, add, con, uid):
     b = browser("boss")
     for url in ("/projects", "/projects?cols=short", f"/projects/{pid}", "/projects/new", "/calendar", "/fields", "/users"):
         page = text(b.get(url))
-        assert not re.search(r"[Aa]ssigned|Any tester|name=\"testers?\"", page), url
+        assert not re.search(r"[Aa]ssigned|Any tester|name=\"testers?\"", page.replace("Not assigned", "")), url
     assert 'value="tester"' not in text(b.get("/users")).split("<table")[0]
     assert b.post("/users", {"username": "newt", "full_name": "New T", "role": "tester"}).status_code == 400
     con.execute("INSERT INTO project_testers VALUES(?,?)", (pid, uid["tara"]))       # left from an older version

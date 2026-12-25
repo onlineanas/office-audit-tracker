@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from . import auth, db
 
 PASSWORD = "Demo-Tracker-2026"
-PEOPLE = [("meera", "Meera Demo", "manager"), ("arun", "Arun Demo", "tester"), ("divya", "Divya Demo", "tester"),
+PEOPLE = [("meera", "Meera Demo", "manager"), ("arun", "Arun Demo", "manager"), ("divya", "Divya Demo", "auditor"),
           ("nikhil", "Nikhil Demo", "tester"), ("viewer", "Viewer Demo", "viewer")]
 CLIENTS = [("Example Water Board", "Government Sector", "Kochi, Kerala 682001"),
            ("Sample Health Mission", "Government Sector", "Bengaluru, Karnataka 560001"),

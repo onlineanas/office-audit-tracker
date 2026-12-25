@@ -78,6 +78,8 @@ def create_app(folder: Path | None = None) -> Flask:
         secret = db.meta(con, "secret")
         first_run(con, folder, log)
         model.load_custom(con)
+        if not model.assign:        # without assigned testers, a tester can do what the role Others can
+            con.execute("UPDATE users SET role='viewer' WHERE role='tester'")
         model.fill_start_dates(con)
         model.heading_notes = excel.heading_notes(model)
     finally:
@@ -91,7 +93,7 @@ def create_app(folder: Path | None = None) -> Flask:
     app.jinja_env.trim_blocks = app.jinja_env.lstrip_blocks = True
     app.jinja_env.filters.update(local=local_time, ago=ago, day=show_date, breakable=breakable)
     app.jinja_env.globals.update(form_token=auth.form_token, ROLES=auth.ROLES, model=model, VERSION=VERSION,
-                                 is_manager=auth.is_manager, is_admin=auth.is_admin, today=date.today)
+                                 is_manager=auth.is_manager, is_admin=auth.is_admin, may_register=auth.may_register, today=date.today)
 
     from .views import OPEN, bp
     app.register_blueprint(bp)
@@ -151,7 +153,7 @@ def create_app(folder: Path | None = None) -> Flask:
                 left -= len(chunk)
         text = {
             400: e.description,
-            403: "Your role does not allow this. Ask an admin or manager if you need it.",
+            403: "Your role does not allow this. Ask an admin if you need it.",
             404: "This page or project does not exist.",
             405: "This address cannot be opened directly.",
             413: "That is too large. The limit is 10 MB.",

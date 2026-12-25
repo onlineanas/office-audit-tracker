@@ -58,7 +58,7 @@ def test_template_holds_no_office_data():
 
 @pytest.mark.work
 def test_import_then_export_gives_the_same_sheet(browser):
-    m = browser("mona")
+    m = browser("rita")
     r = upload(m, office_file(ROW, {**ROW, "ambak audit number": "AUD002", "overall status": "Completed"}))
     assert r.status_code == 302
     page = text(m.get(r.location))
@@ -84,7 +84,7 @@ def test_import_then_export_gives_the_same_sheet(browser):
 
 
 def test_second_import_skips_what_is_already_there(browser, con):
-    m, f = browser("mona"), office_file(ROW, {"mirox project name": "NO NUMBER", "client name": "C"})
+    m, f = browser("rita"), office_file(ROW, {"mirox project name": "NO NUMBER", "client name": "C"})
     for expected in (2, 2):
         r = upload(m, f)
         m.post(r.location)
@@ -93,7 +93,7 @@ def test_second_import_skips_what_is_already_there(browser, con):
 
 
 def test_bad_rows_are_reported_and_good_ones_added(browser, con):
-    m = browser("mona")
+    m = browser("rita")
     bad = [{**ROW, "ambak audit number": "A2", "client name": None}, {**ROW, "ambak audit number": "A3", "date month": "31-02-2026"},
            {**ROW, "ambak audit number": "A4", "overall status": "Perhaps"}, {**ROW}]
     r = upload(m, office_file(ROW, *bad))
@@ -108,7 +108,7 @@ def test_bad_rows_are_reported_and_good_ones_added(browser, con):
 
 
 def test_paste_with_and_without_headings(browser, con):
-    m = browser("mona")
+    m = browser("rita")
     heads = [str(c.value) for c in openpyxl.load_workbook(TEMPLATE).active[3]]
     cells = ["1", "12-08-2026", "PO", "AUD9", "X-9", "ACME/PASTE", "Acme", "Acme", "Kochi", "", "WEB", "", "", "Audit Started",
              '"Version 1 - A\nVersion 2 - B"', "", "", "Ongoing", "", "", "", ""]
@@ -124,7 +124,7 @@ def test_paste_with_and_without_headings(browser, con):
 
 
 def test_damaged_or_wrong_files_are_refused(browser):
-    m = browser("mona")
+    m = browser("rita")
     empty = io.BytesIO()
     openpyxl.Workbook().save(empty)
     bomb = io.BytesIO()
@@ -144,13 +144,13 @@ def test_xml_entity_attack_is_refused(browser):
                 body = data.split(b"?>", 1)[-1]
                 data = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a SYSTEM "file:///etc/passwd">]>' + body
             z.writestr(i.filename, data)
-    assert upload(browser("mona"), out.getvalue()).status_code == 400
+    assert upload(browser("rita"), out.getvalue()).status_code == 400
 
 
 def test_formulas_stay_text(browser, add):
     evil = '=HYPERLINK("http://evil.example","click")'
     add(project_name=evil, remarks="+1+1", client_name="@SUM(1)", auditee_name="-2+3")
-    for q in ("", "?details=1"):
+    for q in ("", "?extra=1"):
         wb = export(browser("vik"), q)
         for ws in wb.worksheets:
             for row in ws.iter_rows():
@@ -166,24 +166,24 @@ def test_export_follows_the_filter_and_adds_details(browser, add, uid):
     v = browser("vik")
     names = [r[5].value for r in export(v, "?q=one").worksheets[0].iter_rows(min_row=4, max_row=5)]
     assert names == ["ONE", None]
-    ws = export(v, "?details=1")["App details"]
+    ws = export(v, "?extra=1")["App details"]
     assert [c.value for c in ws[2]][:5] == [1, None, "ONE", "Testing", "Tara Test"] and datetime(2026, 5, 6) in [c.value for c in ws[2]]
 
 
 def test_added_fields_export_after_the_office_columns_and_import_back(browser, add, con):
     browser("boss").post("/fields", {"label": "Invoice", "type": "text"})
     add(project_name="ONE", custom_1="INV-1")
-    r = browser("mona").get("/export")
+    r = browser("rita").get("/export?extra=1")
     ws = openpyxl.load_workbook(io.BytesIO(r.data)).worksheets[0]
     assert ws.cell(3, 22).value == "Remarks" and ws.cell(3, 23).value == "Invoice" and ws.cell(4, 23).value == "INV-1"
     assert copy(ws.cell(3, 23).fill) == copy(ws.cell(3, 22).fill)
-    m = browser("mona")
+    m = browser("rita")
     page = text(m.get(upload(m, r.data).location))
     assert "Same as project" in page and "left out" not in page.split("<form")[1]
 
 
 def test_unknown_columns_are_pointed_out(browser):
-    m = browser("mona")
+    m = browser("rita")
     assert "Billing code" in text(m.get(upload(m, office_file(ROW, header="Billing code")).location))
 
 
@@ -194,7 +194,7 @@ def test_all_office_columns_are_recognised(app):
 
 
 def test_planned_is_read_as_the_sheets_not_started(browser, con):
-    m = browser("mona")
+    m = browser("rita")
     m.post(upload(m, office_file({**ROW, "audit progress": None}, {**ROW, "ambak audit number": "A2"})).location)
     r = m.post("/import", {"cells": "Mirox Project Name\tClient Name\tAudit Progress\nNEW/ONE\tC\tplanned\nNEW/TWO\tC\tStarted"})
     m.post(r.location)
@@ -207,9 +207,30 @@ def test_export_colours_closed_scheduled_and_changed(browser, add):
     start = datetime.now() + timedelta(days=3)
     add(project_name="PLANNED", audit_progress="Not Started", auditing_period=f"Version 1 - {start:%d-%m-%Y}")
     changed = add(project_name="CHANGED", ambak_audit_number="2")
-    browser("mona").post(f"/projects/{changed}/edit", {"version": "1", "audit_scope": "https://new.example.com"})
-    ws, tpl = export(browser("vik")).worksheets[0], openpyxl.load_workbook(TEMPLATE).active
+    browser("rita").post(f"/projects/{changed}/edit", {"version": "1", "audit_scope": "https://new.example.com"})
+    ws, tpl = export(browser("vik"), "?extra=1").worksheets[0], openpyxl.load_workbook(TEMPLATE).active
     colours = [[ws.cell(r, c).fill.fgColor.rgb[-6:] if ws.cell(r, c).fill.fill_type else "" for c in (1, 6, 12, 22)] for r in range(4, 8)]
-    assert colours == [[""] * 4, ["D3EDBF"] * 4, ["DCE8F8"] * 4, ["", "", "FFF0A6", ""]]
+    assert colours == [["ECE2F8"] * 4, ["D3EDBF"] * 4, ["DCE8F8"] * 4, ["FFF9D6", "FFF9D6", "FFE27A", "FFF9D6"]]
     for r in range(4, 8):       # only the fill is new
         assert all([x for i, x in enumerate(look(ws.cell(r, c))) if i != 1] == [x for i, x in enumerate(look(tpl.cell(4, c))) if i != 1] for c in range(1, 23))
+
+
+def test_plain_export_is_the_office_template_and_nothing_else(browser, add):
+    """No colours, added fields or extra sheets, whatever the projects look like."""
+    browser("boss").post("/fields", {"label": "Invoice", "type": "text"})
+    add(project_name="CLOSED", ambak_audit_number="1", ambak_status="Finalized", custom_1="INV-1", remarks="one\ntwo")
+    changed = add(project_name="CHANGED", ambak_audit_number="2")
+    browser("mona").post(f"/projects/{changed}/edit", {"version": "1", "audit_scope": "https://new.example.com"})
+    out, tpl = export(browser("vik")), openpyxl.load_workbook(TEMPLATE)
+    rich = [openpyxl.load_workbook(f, rich_text=True).worksheets[0]["H3"].value for f in (TEMPLATE, io.BytesIO(browser("vik").get("/export").data))]
+    assert len(rich[0]) == 2 and repr(rich[0]) == repr(rich[1])         # a heading that is bold only in its first line
+    assert out.sheetnames == tpl.sheetnames
+    a, b = out.worksheets[0], tpl.worksheets[0]
+    assert a.max_column == b.max_column == 22
+    for r in (1, 2, 3):
+        assert a.row_dimensions[r].height == b.row_dimensions[r].height
+        assert all(look(a.cell(r, c)) == look(b.cell(r, c)) and a.cell(r, c).value == b.cell(r, c).value for c in range(1, 23))
+    assert all(look(a.cell(r, c)) == look(b.cell(4, c)) for r in (4, 5) for c in range(1, 23))
+    assert {k: v.width for k, v in a.column_dimensions.items()} == {k: v.width for k, v in b.column_dimensions.items()}
+    assert (a.freeze_panes, a.merged_cells.ranges, a.sheet_view.zoomScale, a.page_setup.orientation, a.page_margins.left) == \
+        (b.freeze_panes, b.merged_cells.ranges, b.sheet_view.zoomScale, b.page_setup.orientation, b.page_margins.left)

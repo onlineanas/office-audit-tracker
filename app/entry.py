@@ -154,11 +154,13 @@ def read(model, form, current):
     for f in model.fields:
         if f"{f['key']}_shown" not in form:
             continue
-        parts |= {f["key"], f"{f['key']}_shown", f"{f['key']}_other", *(f"{f['key']}_{b}" for b in CONTACT)}
+        parts |= {f["key"], f"{f['key']}_shown", f"{f['key']}_other", f"{f['key']}_none", *(f"{f['key']}_{b}" for b in CONTACT)}
         if f.get("pick"):
             _read_picks(f, form, current, raw, errors)
         elif f.get("contact"):
             _read_contact(f, form, current, raw, errors)
+        elif f.get("none"):
+            raw[f["key"]] = f["none"] if f"{f['key']}_none" in form else form.get(f["key"], "")
     return {**{k: v for k, v in form.to_dict().items() if k not in parts}, **raw}, errors
 
 
