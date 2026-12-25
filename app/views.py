@@ -1,5 +1,6 @@
 """Pages."""
 import calendar as cal
+import io
 import json
 import re
 import secrets
@@ -381,7 +382,7 @@ def import_start():
             if upload and upload.filename:
                 if not upload.filename.lower().endswith((".xlsx", ".xlsm")):
                     raise excel.ImportProblem("Choose an Excel file ending in .xlsx. Older .xls files need to be saved as .xlsx first.")
-                preview, source = excel.build_preview(g.db, M(), excel.read_workbook(upload.stream)), upload.filename[:100]
+                preview, source = excel.build_preview(g.db, M(), excel.read_workbook(io.BytesIO(upload.read()))), upload.filename[:100]
             elif text.strip():
                 preview, source = excel.build_preview(g.db, M(), [excel.read_paste(text)], pasted=True), "pasted cells"
             else:
