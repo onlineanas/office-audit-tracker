@@ -19,7 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "${{ matrix.python }}"}
-      - run: pip install --only-binary=:all: --require-hashes -r requirements.txt
+      - run: |
+          pip install --only-binary=:all: --require-hashes -r requirements.txt
       - run: pip install pytest
       - run: python -m pytest -q -s
 
@@ -76,7 +77,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo bash installers/linux/install.sh
-      - run: python3 installers/smoke_test.py https://localhost:8443 "$(sudo sed -n 's/^Password: //p' /var/lib/audit-tracker/FIRST-LOGIN.txt)"
+      - run: |
+          python3 installers/smoke_test.py https://localhost:8443 "$(sudo sed -n 's/^Password: //p' /var/lib/audit-tracker/FIRST-LOGIN.txt)"
       - name: Comes back after a crash
         run: |
           sudo systemctl kill -s KILL audit-tracker; sleep 8
@@ -96,7 +98,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up -d --build --wait
-      - run: python3 installers/smoke_test.py https://localhost:8443 "$(docker compose exec -T tracker sed -n 's/^Password: //p' /data/FIRST-LOGIN.txt)"
+      - run: |
+          python3 installers/smoke_test.py https://localhost:8443 "$(docker compose exec -T tracker sed -n 's/^Password: //p' /data/FIRST-LOGIN.txt)"
       - name: Data survives a rebuild
         run: |
           docker compose down && docker compose up -d --wait
