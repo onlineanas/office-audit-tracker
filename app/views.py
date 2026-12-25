@@ -151,7 +151,7 @@ def home():
 def projects():
     args = request.args.to_dict()
     if not args.get("sort"):        # the same order as the Excel sheet
-        args.update(sort="start" if args.get("view") in ("to_register", "due", "scheduled") else "id", dir="asc")
+        args.update(sort="start" if args.get("view") in ("to_register", "register_now", "scheduled") else "id", dir="asc")
     today = date.today()
     try:
         page = max(1, min(int(args.get("page", 1)), 100_000))
@@ -163,14 +163,12 @@ def projects():
     pages = max(1, -(-total // PAGE))
     page = min(page, pages)
     rows = M().search(g.db, g.user, args, today, PAGE, (page - 1) * PAGE)
-    views = [("", "All"), ("due", "Register now"), ("scheduled", "Scheduled"), ("new", "New to you")]
-    if "due_date" in M().by_key:
-        views += [("overdue", "Overdue"), ("week", "Due in 7 days")]
+    views = [("", "All"), ("register_now", "Register now"), ("scheduled", "Scheduled"), ("new", "New to you")]
     if g.user["role"] != "viewer":
         views.insert(1, ("mine", "Assigned to me"))
     if is_admin():
         views.append(("archived", "Archived"))
-    counts = {v: M().count(g.db, g.user, {"view": v}, today) for v, _ in views if v in ("mine", "due", "scheduled", "new", "overdue", "week")}
+    counts = {v: M().count(g.db, g.user, {"view": v}, today) for v, _ in views if v in ("mine", "register_now", "scheduled", "new")}
     if args.get("q"):
         log_event("Searched", f"“{args['q'][:100]}”, {total} found")
     recent = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -465,7 +463,7 @@ def calendar():
     mine = request.args.get("mine") == "1"
     weeks = cal.Calendar(0).monthdatescalendar(year, month)
     # NEW is fixed text; every value is bound.
-    sql = ("SELECT e.*, json_extract(p.data,'$.project_name') name, json_extract(p.data,'$.client_name') client, p.stage, p.start_date, "
+    sql = ("SELECT e.*, json_extract(p.data,'$.project_name') name, json_extract(p.data,'$.client_name') client, p.start_date, "
            f"{NEW} AS waiting "
            "FROM events e JOIN projects p ON p.id=e.project_id WHERE p.archived=0 AND e.date BETWEEN ? AND ?")  # nosec B608
     params = [weeks[0][0].isoformat(), weeks[-1][-1].isoformat()]
@@ -473,11 +471,10 @@ def calendar():
         sql += " AND EXISTS(SELECT 1 FROM project_testers t WHERE t.project_id=p.id AND t.user_id=?)"
         params.append(g.user["id"])
     days = {}
-    for e in g.db.execute(sql + " ORDER BY e.date, e.kind='due_date' DESC, name", params):
+    for e in g.db.execute(sql + " ORDER BY e.date, name", params):
         e = dict(e)
         if e["waiting"] and e["kind"] == "auditing_period" and e["date"] == e["start_date"] and e["label"].endswith("starts"):
             e |= {"kind": "register", "label": "Register with CERT"}
-        e["late"] = e["date"] < today.isoformat() and (e["kind"] == "register" or e["kind"] == "due_date" and e["stage"] not in M().done)
         days.setdefault(e["date"], []).append(e)
     for events in days.values():
         events.sort(key=lambda e: e["kind"] != "register")

@@ -109,7 +109,6 @@ button.link { border: 0; background: none; color: var(--green); padding: .2rem 0
 .views a[aria-current] { background: var(--mint); color: var(--green-dark); font-weight: 600; }
 .views b { font-weight: 650; padding: 0 .42rem; border-radius: 99px; background: #e6ebe8; color: var(--ink); font-size: .87rem; }
 .views b.new { background: var(--blue); color: #fff; }
-.views :is(b.overdue, b.due) { background: var(--red-soft); color: var(--red); }
 .views .cols { margin-left: auto; display: flex; padding: 2px; border-radius: 7px; background: var(--ground); }
 .views .cols a { padding: .22rem .7rem; }
 .views .cols a[aria-current] { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px #12291f33; }
@@ -157,7 +156,7 @@ tr:hover a.row { text-decoration: underline; }
 .list tr:hover > td.changed { background: #ffeea0; }
 .tag { display: inline-block; font-size: .78rem; font-weight: 650; background: var(--blue); color: #fff; padding: 0 .4rem; border-radius: 4px; }
 .when.recent::before, .dot { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: #2f8f5b; margin-right: .4rem; }
-.late, .late small, .err { color: var(--red); font-weight: 600; }
+.err { color: var(--red); font-weight: 600; }
 .pill { display: inline-block; padding: .05rem .55rem; border-radius: 99px; background: #e8ecea; font-size: .9rem; font-weight: 500; white-space: nowrap; }
 .pill.good { background: var(--mint); color: var(--green-dark); }
 .pill.going { background: #e2ecf9; color: #1c4680; }
@@ -322,8 +321,6 @@ form.savebar { position: static; border: 0; }
 .ev b { display: block; font-weight: 600; }
 a.ev:hover { text-decoration: underline; }
 .ev.register { background: #ece4f8; --bar: #7d4fc4; }
-.ev.due_date { background: #fdf0d8; --bar: #e39a18; }
-.ev.late { background: var(--red-soft); color: #7d1c12; --bar: var(--red); }
 .ev.auditing_period { background: #e2ecf9; --bar: #3f7fd0; }
 .ev.report_status { background: var(--mint); --bar: #2f8f5b; }
 .cal summary { cursor: pointer; font-size: .84rem; color: var(--green); }

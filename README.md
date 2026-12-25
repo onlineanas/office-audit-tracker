@@ -200,7 +200,7 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 
 Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades.
 
-The app can also follow stages and planning dates, which are off because the office tracks work orders elsewhere. To use them, fill `"stages"` in that copy, for example `["Proposal", "Testing", "Closed"]`, where the last two count as finished, and remove `"hidden": true` from the date fields.
+The app can also follow stages and planning dates, which are off because the office tracks work orders elsewhere. To use them, fill `"stages"` in that copy, for example `["Proposal", "Testing", "Closed"]`, and remove `"hidden": true` from the date fields.
 
 ## If something goes wrong
 

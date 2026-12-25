@@ -295,17 +295,6 @@ def test_shared_project_code_is_pointed_out(browser, add):
     assert f"also used by project {first}" in text(m.get(f"/projects/{pid}"))
 
 
-@pytest.mark.stages
-def test_overdue_and_due_soon_lists(browser, add):
-    add(project_name="LATE", due_date=(date.today() - timedelta(days=1)).isoformat())
-    add(project_name="SOON", due_date=(date.today() + timedelta(days=3)).isoformat())
-    add(project_name="DONE", due_date=(date.today() - timedelta(days=1)).isoformat(), stage="Closed")
-    v = browser("vik")
-    page = text(v.get("/projects?view=overdue"))
-    assert "LATE" in page and "SOON" not in page and "DONE" not in page
-    assert "SOON" in text(v.get("/projects?view=week"))
-
-
 # ---------- uploads to CERT ----------
 def in_list(b, view):
     return "ACME" in text(b.get(f"/projects?view={view}"))
@@ -370,15 +359,15 @@ def test_imported_rows_with_a_number_are_already_at_cert(app, con):
     with db.tx(con):
         model.add(con, boss, {"project_name": "A", "ambak_audit_number": "1"}, "", action="imported")
         model.add(con, boss, {"project_name": "B"}, "", action="imported")
-    assert model.upload_counts(con, date.today()) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1, "closed": 0, "scheduled": 0, "due": 1}
+    assert model.upload_counts(con, date.today()) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1, "closed": 0, "scheduled": 0, "register_now": 1}
 
 
-def test_stages_are_off_unless_switched_on(browser, add):
+def test_no_stages_or_deadline_tracking(browser, add):
     pid = add(testers=[])
     b = browser("boss")
     assert b.post(f"/projects/{pid}/stage", {"stage": "Testing"}).status_code == 403
-    for url in ("/projects", "/projects?cols=short", f"/projects/{pid}", "/projects/new"):
-        assert not re.search(r"Stage|Due Date|Proposal", text(b.get(url))), url
+    for url in ("/projects", "/projects?cols=short", f"/projects/{pid}", "/projects/new", "/calendar", "/fields"):
+        assert not re.search(r"Stage|Proposal|Overdue|\bDue\b|\bdue\b(?!=)|in 7 days", text(b.get(url))), url
 
 
 # ---------- the entry boxes ----------
@@ -468,8 +457,8 @@ def test_registration_list_follows_the_start_date(browser, add):
     for n, d in names.items():
         add(project_name=n, audit_progress="Not Started" if d else "Audit Started", auditing_period=f"Version 1 - {d or PAST:%d-%m-%Y}")
     v = browser("vik")
-    due, planned = text(v.get("/projects?view=due")), text(v.get("/projects?view=scheduled"))
-    assert "TODAY" in due and "PASSED" in due and "LATER" not in due and due.index("PASSED") < due.index("TODAY")
+    ready, planned = text(v.get("/projects?view=register_now")), text(v.get("/projects?view=scheduled"))
+    assert "TODAY" in ready and "PASSED" in ready and "LATER" not in ready and ready.index("PASSED") < ready.index("TODAY")
     assert "TODAY" in planned and "LATER" in planned and "PASSED" not in planned and 'class="scheduled' in planned
     assert "Register with CERT" in text(v.get(f"/calendar?month={LATER:%Y-%m}"))
 

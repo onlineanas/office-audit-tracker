@@ -6,7 +6,6 @@
 <th scope="col" class="c-{{ key }}"{% if on %} aria-sort="{{ 'ascending' if args.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ link(sort=key, dir='desc' if on and args.dir == 'asc' else 'asc') }}">{{ text }}{% if note %} <small>{{ note }}</small>{% endif %}{% if on %}<span aria-hidden="true"> {{ '↑' if args.dir == 'asc' else '↓' }}</span>{% endif %}</a></th>
 {% endmacro %}
 {% macro name(p) %}<a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a>{% if p.unread %} <span class="tag">New</span>{% endif %}{% endmacro %}
-{% macro overdue(p) %}{% if p.data.due_date and p.data.due_date < today().isoformat() and p.stage not in model.done %}1{% endif %}{% endmacro %}
 {% macro changed(p) %}<td class="when{{ ' recent' if p.updated_at >= recent }}" title="{{ p.updated_at|local }}">{{ p.updated_at|ago }}<small>{{ p.updated_name }}</small></td>{% endmacro %}
 {% block body %}
 <div class="head">
@@ -35,7 +34,7 @@
 <div id="results">
   {% if not model.stages %}
   <ul class="pipe" aria-label="Uploads to CERT">
-    {% for key, text, note in (('', 'All projects', ''), ('to_register', 'To register with CERT', uploads.due ~ ' due now' if uploads.due else 'None due now'), ('to_update', 'Changed since upload', 'Update CERT'), ('at_cert', 'In progress at CERT', ''), ('closed', 'Closed', '')) %}
+    {% for key, text, note in (('', 'All projects', ''), ('to_register', 'To register with CERT', uploads.register_now ~ ' to register now' if uploads.register_now else 'Nothing to register now'), ('to_update', 'Changed since upload', 'Update CERT'), ('at_cert', 'In progress at CERT', ''), ('closed', 'Closed', '')) %}
     <li class="{{ key }}"><a href="{{ link(view='' if args.view == key else key) }}"{% if (args.view or '') == key %} aria-current="true"{% endif %}>{{ text }}<b>{{ uploads[key] }}</b>{% if note %}<small>{{ note }}</small>{% endif %}</a></li>
     {% endfor %}
   </ul>
@@ -61,7 +60,7 @@
     <thead><tr>
       {{ th('id', 'Sl No') }}
       {% for f in model.sheet %}{{ th(f.key, f.label, model.heading_notes.get(f.key)) }}{% endfor %}
-      {% if model.stages %}{{ th('stage', 'Stage') }}{% endif %}<th scope="col">Assigned Testers</th>{% for f in model.extra %}{{ th(f.key, f.label) }}{% endfor %}{{ th('updated', 'Last Change') }}
+      {% if model.stages %}{{ th('stage', 'Stage') }}{% endif %}{{ th('start', 'Start Date') }}<th scope="col">Assigned Testers</th>{% for f in model.extra %}{{ th(f.key, f.label) }}{% endfor %}{{ th('updated', 'Last Change') }}
     </tr></thead>
     <tbody>
     {% for p in rows %}
@@ -71,11 +70,11 @@
       {% if f.key == 'project_name' %}
       <th scope="row">{{ name(p) }}</th>
       {% else %}
-      <td class="{{ f.type }}{{ ' changed' if f.key in p.to_upload }}">{% if f.key == 'ambak_audit_number' and not p.data.get(f.key) %}<span class="none">Not yet</span>{{ m.due(p) }}{% else %}{{ m.value(f, p.data.get(f.key)) }}{% endif %}</td>
+      <td class="{{ f.type }}{{ ' changed' if f.key in p.to_upload }}">{% if f.key == 'ambak_audit_number' and not p.data.get(f.key) %}<span class="none">Not yet</span>{{ m.register(p) }}{% else %}{{ m.value(f, p.data.get(f.key)) }}{% endif %}</td>
       {% endif %}
       {% endfor %}
-      {% if model.stages %}<td>{{ m.stage(p.stage) }}</td>{% endif %}<td>{{ p.testers|join(', ') }}</td>
-      {% for f in model.extra %}<td class="date{{ ' late' if f.key == 'due_date' and overdue(p) }}">{{ model.show(f.key, p.data.get(f.key)) }}</td>{% endfor %}
+      {% if model.stages %}<td>{{ m.stage(p.stage) }}</td>{% endif %}<td class="date">{{ p.start_date|day }}</td><td>{{ p.testers|join(', ') }}</td>
+      {% for f in model.extra %}<td class="date">{{ model.show(f.key, p.data.get(f.key)) }}</td>{% endfor %}
       {{ changed(p) }}
     </tr>
     {% endfor %}
@@ -84,18 +83,18 @@
   {% else %}
   <table class="list">
     <thead><tr>
-      {{ th('id', 'Sl No') }}{{ th('project_name', 'Project') }}{{ th('stage', 'Stage') if model.stages else th('ambak_audit_number', 'AMBAK number') }}{{ th('client_name', 'Client') }}{{ th('audit_type', 'Audit') }}<th scope="col">Testers</th>{% if 'due_date' in model.by_key %}{{ th('due_date', 'Due') }}{% endif %}{{ th('overall_status', 'Overall') }}{{ th('updated', 'Last change') }}
+      {{ th('id', 'Sl No') }}{{ th('project_name', 'Project') }}{{ th('stage', 'Stage') if model.stages else th('ambak_audit_number', 'AMBAK number') }}{{ th('client_name', 'Client') }}{{ th('audit_type', 'Audit') }}<th scope="col">Testers</th>{{ th('start', 'Start date') }}{{ th('overall_status', 'Overall') }}{{ th('updated', 'Last change') }}
     </tr></thead>
     <tbody>
     {% for p in rows %}
     <tr class="{{ model.state(p) }}{{ ' unread' if p.unread }}">
       <td class="num">{{ p.id }}</td>
       <th scope="row">{{ name(p) }}<small>{{ p.data.project_code }}</small></th>
-      <td>{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{{ p.data.ambak_audit_number or 'Not yet' }}{% if not p.data.ambak_audit_number %}{{ m.due(p) }}{% endif %}{% if p.to_upload %}<small class="warn">Changed since upload</small>{% endif %}{% endif %}</td>
+      <td>{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{{ p.data.ambak_audit_number or 'Not yet' }}{% if not p.data.ambak_audit_number %}{{ m.register(p) }}{% endif %}{% if p.to_upload %}<small class="warn">Changed since upload</small>{% endif %}{% endif %}</td>
       <td>{{ p.data.client_name }}</td>
       <td>{{ p.data.audit_type }}</td>
       <td>{{ p.testers|join(', ') or '–' }}</td>
-      {% if 'due_date' in model.by_key %}<td class="date{{ ' late' if overdue(p) }}">{{ p.data.due_date|day or '–' }}{% if overdue(p) %}<small>Overdue</small>{% endif %}</td>{% endif %}
+      <td class="date">{{ p.start_date|day or '–' }}</td>
       <td>{% if p.data.overall_status %}{{ m.status(p.data.overall_status) }}{% endif %}</td>
       {{ changed(p) }}
     </tr>

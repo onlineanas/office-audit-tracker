@@ -1,4 +1,4 @@
-{% macro due(p) %}{% if model.state(p) != 'closed' %}{% set d = p.start_date %}<small class="{{ 'late' if not d or d <= today().isoformat() }}">{{ 'Register on ' ~ d|day if d and d > today().isoformat() else 'Register today' if d == today().isoformat() else 'Register now' }}</small>{% endif %}{% endmacro %}
+{% macro register(p) %}{% if model.state(p) != 'closed' %}<small>{% if p.start_date %}{{ 'Register on ' ~ p.start_date|day if p.start_date > today().isoformat() else 'Register now' }}{% else %}No start date{% endif %}</small>{% endif %}{% endmacro %}
 
 {% macro token() %}<input type="hidden" name="_token" value="{{ form_token() }}">{% endmacro %}
 

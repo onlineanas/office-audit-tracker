@@ -7,7 +7,6 @@ from .db import meta, now, set_meta, tx
 
 LIMITS = {"text": 300, "suggest": 300, "choice": 100, "date": 40, "long": 5000, "versions": 5000}
 CUSTOM_GROUP = "More details"
-DONE = 2    # the last two stages (Delivered, Closed) count as finished
 NUMBER, AMBAK = "ambak_audit_number", "ambak_status"
 NOT_FOR_CERT = {NUMBER, AMBAK, "remarks", "stage", "testers"}      # a change here needs no new upload
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff]")
@@ -19,7 +18,7 @@ NEW = f"(NOT {CLOSED} AND json_extract(p.data,'$.ambak_audit_number') IS NULL)"
 CHANGED = f"(NOT {CLOSED} AND NOT {NEW} AND p.to_upload!='[]')"
 STEPS = {"to_register": NEW, "to_update": CHANGED, "at_cert": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED})", "closed": CLOSED,
          "scheduled": f"(NOT {CLOSED} AND json_extract(p.data,'$.audit_progress')='Not Started')",
-         "due": f"({NEW} AND COALESCE(p.start_date,'')<=?)"}        # the only one with a value to bind: today
+         "register_now": f"({NEW} AND COALESCE(p.start_date,'')<=?)"}        # the only one with a value to bind: today
 
 
 class Conflict(Exception):
@@ -44,7 +43,6 @@ def clean_text(value):
 class Model:
     def __init__(self, stages, fields):
         self.stages, self.base = stages, fields
-        self.done = stages[-DONE:] if stages else []
         self._use([], {})
 
     def _use(self, custom, labels):
@@ -142,9 +140,6 @@ class Model:
             if f.get("calendar") in ("period", "report"):
                 _, problems = version_events(values.get(f["key"], ""), f["calendar"])
                 out += [f"{f['label']}: {p}" for p in problems]
-        a, b = values.get("work_order_date"), values.get("due_date")
-        if a and b and b < a:
-            out.append("The due date is before the work order date")
         return out
 
     # ---------- derived data ----------
@@ -362,8 +357,6 @@ class Model:
         if args.get("tester", "").isdecimal():
             where.append("EXISTS(SELECT 1 FROM project_testers t WHERE t.project_id=p.id AND t.user_id=?)")
             params.append(int(args["tester"][:12]))
-        due = "json_extract(p.data,'$.due_date')"
-        open_ = f"p.stage NOT IN ({','.join('?' * len(self.done))})"
         if view == "mine":
             where.append("EXISTS(SELECT 1 FROM project_testers t WHERE t.project_id=p.id AND t.user_id=?)")
             params.append(user["id"])
@@ -371,13 +364,7 @@ class Model:
             where.append("unread")
         elif view in STEPS:
             where.append(STEPS[view])
-            params += [today.isoformat()] if view == "due" else []
-        elif view == "overdue":
-            where.append(f"{due} < ? AND {open_}")
-            params += [today.isoformat(), *self.done]
-        elif view == "week":
-            where.append(f"{due} BETWEEN ? AND ? AND {open_}")
-            params += [today.isoformat(), today.fromordinal(today.toordinal() + 7).isoformat(), *self.done]
+            params += [today.isoformat()] if view == "register_now" else []
         # Every condition above is fixed text; anything typed by a user is in params.
         sql = ("FROM (SELECT p.*, u.full_name AS updated_name, EXISTS(SELECT 1 FROM changes c WHERE c.project_id=p.id "
                "AND c.user_id!=? AND c.id > MAX(COALESCE((SELECT change_id FROM seen WHERE user_id=? AND project_id=p.id),0),?)) AS unread "
