@@ -20,7 +20,22 @@ Version 1.0.1, tested 26 December 2026. The tests run with `python -m pytest`; t
 | Eavesdropping | HTTPS with TLS 1.2 or newer, on by default | Real server with certificate check; old TLS refused | Pass |
 | Holding the server up | Time limits; TLS set-up cannot block other visitors | Silent connections and garbage while others work | Pass |
 
-Also run: `pip-audit` on the exact dependency versions (no known vulnerabilities) and `bandit` on the code (three notes, reviewed and harmless: listening on the office network is intended, an empty default, and the demo password).
+Code scans: `pip-audit` on the exact dependency versions found no known vulnerabilities, Semgrep (OWASP Top Ten, Python, Flask, JavaScript and secrets rules) found nothing, and `bandit` gave two notes, reviewed and harmless: an empty default and the demo password.
+
+## Attack scan
+
+OWASP ZAP attacked the running tracker as a signed-in admin on 26 December 2026, with about 28,000 requests.
+
+- **Found and fixed:** two backups started in the same second wrote to the same temporary file, so one failed with an error page. Backups now wait for each other (`test_backups_at_the_same_moment`). Three missing browser protection headers were added.
+- **Repeated after the fix:** no server errors. ZAP still lists three alerts as high. Each was checked by hand and is a false alarm:
+
+| Alert | Why it is not a fault | Test |
+|---|---|---|
+| Stored script, downloading a backup | The backup file contains the text that was typed. It is sent as a download with type sniffing off, so a browser does not run it | `test_a_downloaded_backup_is_never_shown_as_a_page` |
+| Path traversal, saving a user | ZAP saved the word `save` as a person's name. No file is opened on that page | `test_saving_a_user_takes_every_value_as_text` |
+| SQL injection, saving a user | ZAP changed the Active box, where every value except 1 means off, so different texts gave the same page. The value never becomes part of the SQL | `test_saving_a_user_takes_every_value_as_text` |
+
+The workflow lets only these through, for these addresses and boxes. Any other medium or high alert, or a server error, fails it. The scan used plain HTTP on the test machine, so HTTPS has its own test above. It ran as an admin; the permissions of the other roles are covered by the tests above.
 
 ## What this does not cover
 

@@ -45,19 +45,32 @@ jobs:
       - name: Result
         run: |
           python - <<'PY'
-          import json, sqlite3, sys
+          import json, re, sqlite3, sys
+          # Looked at by hand and shown to be false alarms; anything else of medium or high risk fails this job.
+          REVIEWED = [
+              # A backup is a file that holds whatever text was typed. It is sent as a download, never as a page
+              ("Cross Site Scripting (Persistent)", r"/system/download", r".*"),
+              # "save" was stored as a person's name. No file is opened. test_saving_a_user_takes_every_value_as_text
+              ("Path Traversal", r"/users/\d+/save", r"full_name"),
+              # Any value but 1 means "not active", so two different texts give the same page. Same test
+              ("SQL Injection", r"/users/\d+/save", r"active"),
+              # This job turns HTTPS off so that the scanner can read the traffic
+              ("HTTP Only Site", r".*", r".*")]
+          def reviewed(alert, i):
+              path = i["uri"].removeprefix("http://localhost:8443").split("?")[0]
+              return any(alert["name"] == n and re.fullmatch(u, path) and re.fullmatch(p, i.get("param", "")) for n, u, p in REVIEWED)
           alerts = [a for s in json.load(open("/tmp/zap/zap.json"))["site"] for a in s["alerts"]]
           for a in sorted(alerts, key=lambda a: -int(a["riskcode"])):
               print(a["riskdesc"], "|", a["name"], "|", a["count"], "|", a["instances"][0]["method"], a["instances"][0]["uri"][:120], "|", a["instances"][0].get("evidence", "")[:80])
               for i in a["instances"] if int(a["riskcode"]) >= 2 else []:
-                  print("   ", i["method"], i["uri"][:120], {k: i.get(k, "")[:400] for k in ("param", "attack", "evidence", "otherinfo")})
+                  print("   ", "reviewed" if reviewed(a, i) else "NEW", i["method"], i["uri"][:120], {k: i.get(k, "")[:400] for k in ("param", "attack", "evidence", "otherinfo")})
           con = sqlite3.connect("/tmp/t/tracker.db")
           rows = con.execute("select coalesce(user_name,'-'), outcome, count(*) from activity group by 1,2").fetchall()
           print("Requests recorded:", rows)
           errors = con.execute("select method, path, detail, count(*) from activity where outcome='error' group by 1,3").fetchall()
           print("Server errors:", errors)
           assert sum(r[2] for r in rows if r[0] == "admin") > 100, "the scanner was not signed in"
-          sys.exit(bool(errors) or any(int(a["riskcode"]) >= 2 for a in alerts))
+          sys.exit(bool(errors) or any(int(a["riskcode"]) >= 2 and not reviewed(a, i) for a in alerts for i in a["instances"]))
           PY
       - uses: actions/upload-artifact@v4
         if: always()

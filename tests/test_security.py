@@ -314,3 +314,34 @@ def test_backup_download_is_admin_only_and_logged(browser, con):
 def test_forwarded_header_cannot_fake_the_address(app, con):
     app.test_client().get("/login", base_url=BASE, headers={"X-Forwarded-For": "6.6.6.6"})
     assert con.execute("SELECT ip FROM activity ORDER BY id DESC").fetchone()[0] == "127.0.0.1"
+
+
+@pytest.mark.parametrize("bad", ["1 AND 1=1 -- ", "1' AND '1'='1' -- ", "0' OR '1'='1' -- ", "0' AND '1'='1' -- ", "x' OR 1=1 -- ", "x', role='admin', active=1 -- ", "x' UNION ALL SELECT NULL -- ", "1/0", "save", "/save",
+                                 "../../../../etc/passwd", "c:/Windows/system.ini", "/WEB-INF/web.xml"])
+def test_saving_a_user_takes_every_value_as_text(browser, uid, con, bad):
+    """The attack scan guessed at SQL injection and path traversal here, so each box gets such values."""
+    def users():
+        return {r["id"]: tuple(r) for r in con.execute("SELECT id, username, full_name, role, active, password_hash FROM users")}
+    b, vik, good = browser("boss"), uid["vik"], {"full_name": "Vik V", "role": "viewer", "active": "1"}
+    assert b.post(f"/users/{vik}/save", good).status_code == 302
+    before = users()
+    for box in ("full_name", "role", "active"):
+        page = b.post(f"/users/{vik}/save", {**good, box: bad})
+        assert page.status_code == (400 if box == "role" else 302) and "root:" not in text(page) and "[drivers]" not in text(page)
+        now = users()
+        assert {i: u for i, u in now.items() if i != vik} == {i: u for i, u in before.items() if i != vik}
+        want = {"full_name": (" ".join(bad.split()), "viewer", 1), "role": ("Vik V", "viewer", 1), "active": ("Vik V", "viewer", 0)}[box]
+        assert now[vik][2:5] == want
+        b.post(f"/users/{vik}/save", good)
+    me = uid["boss"]            # the scan tried it on its own account, which cannot be switched off
+    assert "cannot disable your own" in text(b.post(f"/users/{me}/save", {"full_name": users()[me][2], "role": "admin", "active": bad}))
+    assert users()[me] == before[me]
+    assert b.post(f"/users/{bad}/save", good).status_code in (404, 405)
+
+
+def test_a_downloaded_backup_is_never_shown_as_a_page(browser, add):
+    """It holds whatever text was typed, so the browser must save it and not read it as HTML."""
+    add(project_name="<script>alert(1);</script>")
+    r = browser("boss").post("/system/download")
+    assert b"<script>alert(1);</script>" in r.data and r.mimetype == "application/octet-stream"
+    assert r.headers["Content-Disposition"].startswith("attachment") and r.headers["X-Content-Type-Options"] == "nosniff"
