@@ -17,37 +17,28 @@ A web app that replaces the Excel audit tracker. It runs on one office PC, and e
 
 ## Install
 
-Pick one. On the office PC, first download this repository: green **Code** button → **Download ZIP**, then right-click the ZIP → **Extract All**.
+Pick one. The Windows setup is a single file. For the others, first download this repository: green **Code** button → **Download ZIP**, then right-click the ZIP → **Extract All**.
 
 | Option | Best for | Effort |
 |---|---|---|
-| [Windows installer](#windows-one-click) | A normal office PC | One double-click |
+| [Windows setup file](#windows-one-click) | A normal office PC | One double-click |
 | [Linux installer](#linux-one-command) | An Ubuntu or Debian machine | One command |
 | [Docker](#docker) | A machine that already runs Docker | One command |
 | [By hand](#by-hand) | Trying it, or full control | A few commands |
 
 ### Windows, one click
 
-Windows 10 or 11, 64-bit.
+Windows 10 or 11, 64-bit. The PC does not need internet.
 
-1. Open the extracted folder and double-click **Install-Windows.bat**.
-2. Choose **Yes** when Windows asks for permission. If a blue “Windows protected your PC” box appears, choose **More info** → **Run anyway**.
-3. Wait until it says **Ready**. It shows the address, the username `admin` and a one-time password.
-4. Sign in and choose your own password.
+1. Download **AuditTracker-Setup.exe** from [Releases](https://github.com/onlineanas/office-audit-tracker/releases/latest). Sign in to GitHub first, because the repository is private.
+2. Double-click it and choose **Yes** when Windows asks. If a blue “Windows protected your PC” box appears, choose **More info** → **Run anyway**. It appears because the file has no paid publisher certificate.
+3. The last page shows the username `admin` and a one-time password. Write it down, choose **Finish**, sign in and choose your own password.
 
-It downloads and installs everything needed, starts the tracker with Windows, restarts it if it stops, opens the firewall for the office network, and puts an **Audit Tracker** icon on the desktop. A Python that is already on the PC is not touched.
+Setup includes everything it needs, starts the tracker with Windows, restarts it if it stops, opens the firewall for the office network, and puts an **Audit Tracker** icon on the desktop. A Python that is already on the PC is not touched. If another program uses the usual port, 8443, setup picks a free one, and the desktop icon has the right address.
 
-The program is in `C:\Program Files\AuditTracker`. Your data is in `C:\ProgramData\AuditTracker`, which only administrators can open.
+The program is in `C:\Program Files\AuditTracker`. Your data is in `C:\ProgramData\AuditTracker`, which only administrators can open. If setup fails, the reason is in `C:\ProgramData\AuditTracker-install.log`.
 
-<details><summary>Installing on a PC without internet</summary>
-
-On a PC with internet and Python 3.13, run these in the extracted folder, then copy the whole folder across and install as usual:
-
-```bat
-curl -Lo installers\windows\python.3.13.17.nupkg https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg
-pip download --only-binary=:all: --platform win_amd64 --python-version 3.13 --require-hashes -r requirements.txt -d installers\windows\wheels
-```
-</details>
+You can also install from the downloaded repository: extract the ZIP and double-click `Install-Windows.bat`. That way needs internet.
 
 ### Linux, one command
 
@@ -142,9 +133,11 @@ Date boxes follow the browser's language. If they show month first, set the brow
 
 A backup is made at every start and daily at 13:00, in the `backups` folder of the data folder. The newest 30 are kept. **Set a second folder on another drive**, because a backup on the same disk is lost with that disk.
 
-1. Open Notepad as administrator and open `C:\ProgramData\AuditTracker\config.json`.
-2. Set `"backup_second_folder": "E:\\TrackerBackups"`, with double backslashes. For a USB drive or a second disk, give the tracker access once, in Command Prompt as administrator: `icacls E:\TrackerBackups /grant "*S-1-5-19:(OI)(CI)M"`
-3. Restart the tracker and look at **System** in the app. It reports a copy that failed.
+1. Sign in as admin and open **System**.
+2. Under **Second folder**, write the whole path, such as `E:\TrackerBackups`, and choose **Save and test**.
+3. If it says the tracker is not allowed to write there, open Command Prompt as administrator, run this, and try again: `mkdir E:\TrackerBackups & icacls E:\TrackerBackups /grant "*S-1-5-19:(OI)(CI)M"`
+
+**Download a backup** on the same page saves a copy to the computer you are sitting at.
 
 To restore, use `restore` below with a backup file. The current data is saved first, so a restore can be undone. Test a restore once a quarter.
 
@@ -170,9 +163,9 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 
 ## Upgrade and remove
 
-**Upgrade**: download the new version and run the same installer again. It backs up first and keeps all data, users and settings. With Docker, run `docker compose up -d --build`.
+**Upgrade**: download the new setup file, or the new ZIP, and run it like the first time. It backs up first and keeps all data, users and settings. With Docker, run `docker compose up -d --build`.
 
-**Remove**: double-click `Uninstall-Windows.bat`, or run `sudo bash installers/linux/uninstall.sh`. Data and backups stay until you delete the data folder yourself.
+**Remove**: **Settings → Apps → Installed apps → Audit Tracker → Uninstall**. If you used `Install-Windows.bat`, double-click `Uninstall-Windows.bat`. On Linux run `sudo bash installers/linux/uninstall.sh`. Data and backups stay until you delete the data folder yourself.
 
 ## Settings
 
@@ -180,7 +173,7 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `port` | 8443 | Address port. On Windows, run the installer again after changing it, to update the firewall |
+| `port` | 8443 | Address port. On Windows, run setup again after changing it, to update the firewall |
 | `https` | true | Keep on. Off sends passwords unprotected |
 | `http_redirect_port` | 8080 | Sends `http://` visitors to the secure address; 0 turns it off |
 | `hostnames` | [] | Extra names or IPs for the certificate |
@@ -209,6 +202,10 @@ pip install -r requirements.txt pytest
 python -m pytest
 ```
 
-GitHub Actions runs the tests on Windows and Linux, and tries each installer on a clean machine: install, use, crash, upgrade, uninstall. What was tested against common attacks is in [docs/SECURITY.md](docs/SECURITY.md).
+GitHub Actions runs the tests on Windows and Linux, tries each installer on a clean machine, and publishes a new setup file when `VERSION` in `app/config.py` changes.
+
+- [Test cases by requirement](docs/TEST-CASES.md)
+- [Security test report](docs/SECURITY.md)
+- [OWASP secure coding check](docs/OWASP-CHECK.md)
 
 Never commit office data. `.gitignore` blocks Excel files and databases except the empty template.

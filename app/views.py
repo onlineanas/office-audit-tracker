@@ -250,8 +250,9 @@ def new_project():
         return form_page(None, {**request.form.to_dict(), "tester_ids": set(ids)}, errors, 400)
     log_event("Added project", f"#{pid} {values['project_name']}")
     flash("Project added.")
-    for n in M().notes(values):
-        flash(n, "note")
+    for n in [*M().notes(values), M().same_code(g.db, pid, values)]:
+        if n:
+            flash(n, "note")
     return redirect(url_for("main.project", pid=pid))
 
 
@@ -327,8 +328,10 @@ def edit_project(pid):
         return form_page(p, entered, errors, 400)
     log_event("Edited project", f"#{pid}: {', '.join(changed)}" if changed else f"#{pid}: nothing changed")
     flash("Saved." if changed else "Nothing was changed.")
-    for n in M().notes({**p["data"], **values}):
-        flash(n, "note")
+    new_code = values if values.get("project_code") != p["data"].get("project_code") else {}
+    for n in [*M().notes({**p["data"], **values}), M().same_code(g.db, pid, new_code)]:
+        if n:
+            flash(n, "note")
     return redirect(url_for("main.project", pid=pid))
 
 
@@ -479,7 +482,7 @@ def activity_filter(args):
     for key, op, clock in (("from", ">=", "00:00:00"), ("to", "<=", "23:59:59")):
         try:
             t = datetime.fromisoformat(f"{args.get(key, '')}T{clock}").astimezone(timezone.utc)
-        except (ValueError, OverflowError):
+        except (ValueError, OverflowError, OSError):     # OSError: Windows, for years it cannot convert
             continue
         where.append(f"at {op} ?")
         params.append(t.strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -493,7 +496,7 @@ def activity():
     where, params = activity_filter(args)
     page = min(int(args["page"]), 100_000) if args.get("page", "").isdecimal() and len(args["page"]) < 9 else 1
     page = max(page, 1)
-    rows = g.db.execute(f"SELECT * FROM activity WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",  # nosec B608
+    rows = g.db.execute(f"SELECT * FROM activity WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",  # nosec B608  # nosemgrep: tainted-sql-string
                         [*params, PAGE + 1, (page - 1) * PAGE]).fetchall()
     day = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
     c = g.db.execute("SELECT COALESCE(SUM(event='Signed in'),0) signins, COALESCE(SUM(event='Sign-in failed'),0) fails, "
@@ -511,7 +514,7 @@ def activity():
 def activity_export():
     from . import local_time
     where, params = activity_filter(request.args.to_dict())
-    rows = g.db.execute(f"SELECT * FROM activity WHERE {where} ORDER BY id DESC LIMIT 50000", params).fetchall()  # nosec B608
+    rows = g.db.execute(f"SELECT * FROM activity WHERE {where} ORDER BY id DESC LIMIT 50000", params).fetchall()  # nosec B608  # nosemgrep: tainted-sql-string
     out = excel.simple_workbook(
         "Activity", ["Time", "User", "What happened", "Result", "Details", "IP address", "Browser", "Language", "Device ID",
                      "Method", "Page", "Status", "Full browser text"],
@@ -536,6 +539,8 @@ def users():
             error = "Enter the person's name (up to 80 characters)."
         elif role not in auth.ROLES:
             error = "Choose a role."
+        elif name_taken(full):
+            error = SAME_NAME.format(full)
         else:
             try:
                 with tx(g.db):
@@ -547,6 +552,14 @@ def users():
         if error:
             log_event("User not added", error, "failed")
     return users_page(error, shown)
+
+
+SAME_NAME = "Someone is already called {}. Add an initial or a second name, so the history shows who did what."
+
+
+def name_taken(full, uid=0):
+    rows = g.db.execute("SELECT full_name FROM users WHERE id!=?", (uid,))
+    return full.casefold() in {r["full_name"].casefold() for r in rows}
 
 
 def users_page(error=None, shown=None):
@@ -575,6 +588,9 @@ def user_action(uid, action):
     full = " ".join(clean_text(request.form.get("full_name", "")).split())
     if role not in auth.ROLES or not 1 <= len(full) <= 80:
         return users_page("Enter a name and choose a role.")
+    if full != u["full_name"] and name_taken(full, uid):
+        log_event("User not changed", "Name already used", "failed")
+        return users_page(SAME_NAME.format(full))
     with tx(g.db):
         others = g.db.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND active=1 AND id!=?", (uid,)).fetchone()[0]
         if (role != "admin" or not active) and not others:

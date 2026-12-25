@@ -134,6 +134,14 @@ def test_silent_connections_do_not_block_others(live):
         s.close()
 
 
+def test_oversized_upload_gets_a_readable_answer(live):
+    port, _, folder, _ = live
+    c = http.client.HTTPSConnection("localhost", port, timeout=30, context=ssl.create_default_context(cafile=str(folder / "certificate.crt")))
+    c.request("POST", "/login", body=b"a=" + b"x" * (14 * 1024 * 1024), headers={"Content-Type": "application/x-www-form-urlencoded"})
+    r = c.getresponse()
+    assert r.status == 413 and b"limit is 10 MB" in r.read()
+
+
 def test_garbage_does_not_stop_the_server(live):
     port, _, folder, p = live
     for junk in (b"GET / HTTP/1.1\r\n\r\n", b"\x00" * 5000, b"\x16\x03\x01\xff\xff"):

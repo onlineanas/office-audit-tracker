@@ -8,7 +8,7 @@
   <p>Last backup: {{ last|local or 'none yet' }}. One is made at every start and daily at {{ cfg.backup_time }}. The newest {{ cfg.backup_keep }} are kept.</p>
   {% if cfg.backup_second_folder %}<p>Every backup is also copied to {{ cfg.backup_second_folder }}.</p>
   {% else %}<p class="flash note">Backups are only on this PC, so they are lost if its disk fails. Set a second folder below, or download one now and then.</p>{% endif %}
-  <div class="row">
+  <div class="buttons">
     <form method="post" action="{{ url_for('main.backup_download') }}">{{ m.token() }}<button class="main" data-again>Download a backup</button></form>
     <form method="post" action="{{ url_for('main.backup_now') }}">{{ m.token() }}<button>Back up on this PC now</button></form>
   </div>

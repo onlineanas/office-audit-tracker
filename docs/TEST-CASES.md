@@ -1,0 +1,61 @@
+# Test cases by requirement
+
+Each requirement from the specification, what is checked, and the automated test that checks it. `test_documents.py` fails if a test named here no longer exists. All tests run on Windows and Linux at every change.
+
+## Functions
+
+| ID | Requirement | What is checked | Tests |
+|---|---|---|---|
+| FR1 | Sign in, sign out, manage users | First admin password works once; add, disable and reset; bad input refused; the last admin cannot be removed | `test_first_start_makes_one_time_admin_password` `test_admin_adds_resets_and_disables_a_user` `test_user_form_refuses_bad_input` `test_last_admin_cannot_be_lost` |
+| FR2 | Add and edit projects | Saving; missing, wrong, too long and impossible values refused with typing kept; two people editing at once | `test_add_and_edit` `test_invalid_values_are_refused_and_typing_is_kept` `test_every_date_field_refuses_nonsense` `test_unusual_but_valid_text_is_kept` `test_two_people_editing_different_fields_both_win` `test_two_people_editing_the_same_field_are_told` |
+| FR3 | Keyword search | Only matches are listed, by name, code, tester, stage, date and special characters | `test_search_finds_only_matches` `test_every_sort_and_odd_parameters_work` |
+| FR4 | Who added and changed each project | User, time, old and new value | `test_history_names_who_added_and_changed` `test_saving_without_changes_leaves_no_history` |
+| FR5 | Mark changes from the last 48 hours | Mark is shown | `test_recent_changes_are_marked` |
+| FR6 | Calendar | Every kind of date on its own day; day-first reading | `test_calendar_puts_dates_on_the_right_day` `test_dates_are_day_first` |
+| FR7 | Excel export keeps formatting | Values, fonts, colours, borders, widths, heights, number formats, frozen heading and zoom equal the office template | `test_import_then_export_gives_the_same_sheet` `test_export_follows_the_filter_and_adds_details` `test_all_office_columns_are_recognised` |
+| FR8 | Import a file or pasted cells | Good rows added, bad rows explained, duplicates skipped, nothing saved before confirming, damaged files refused | `test_bad_rows_are_reported_and_good_ones_added` `test_second_import_skips_what_is_already_there` `test_paste_with_and_without_headings` `test_damaged_or_wrong_files_are_refused` `test_unknown_columns_are_pointed_out` |
+| FR9 | Activity log, with failed and blocked attempts | User, time, IP, browser, language, device ID | `test_activity_shows_who_from_where_and_with_what` `test_nothing_opens_without_signing_in` |
+| FR10 | Highlight changes since each user's last visit | Each user has their own unread changes | `test_unseen_changes_are_highlighted_per_user` |
+| FR11 | Archive, with logging | Admin only, hidden from others, history kept, can be restored | `test_archive_is_admin_only_and_keeps_history` |
+| Added | Admins add optional fields | Add, rename, hide and show without losing data; search, calendar, export and import | `test_admin_adds_optional_fields` `test_field_rules` `test_added_fields_survive_a_restart` `test_added_fields_export_after_the_office_columns_and_import_back` |
+| Workflow | Seven stages, tester assignment | Stage changes, overdue and due-soon lists | `test_tester_updates_only_own_projects_and_fields` `test_overdue_and_due_soon_lists` `test_two_testers_with_the_same_name` |
+
+## Permissions
+
+`test_who_may_change_a_project` runs this table against the server, not the buttons.
+
+| | Admin | Manager | Tester, own project | Tester, other project | Viewer |
+|---|---|---|---|---|---|
+| View, search, export | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Stage, progress, report dates, remarks | ✓ | ✓ | ✓ | refused | refused |
+| Other project fields, assigning | ✓ | ✓ | refused | refused | refused |
+| Add, import | ✓ | ✓ | refused | refused | refused |
+| Archive, users, fields, activity, backups | ✓ | refused | refused | refused | refused |
+
+More: `test_roles_are_enforced_on_the_server` `test_role_change_applies_at_once` `test_every_route_is_covered_by_a_check` `test_unknown_role_or_field_cannot_be_slipped_in`
+
+## Errors
+
+| Situation | Tests |
+|---|---|
+| Page or project that does not exist, impossible numbers | `test_error_pages_are_friendly` |
+| A fault in the program: nothing half-saved, no internals shown, reference for the admin | `test_a_crash_shows_a_reference_and_saves_nothing` |
+| Mistakes in the settings files | `test_broken_settings_are_explained` |
+| Too large an upload | `test_oversized_requests_are_refused` `test_oversized_upload_gets_a_readable_answer` |
+
+## Other requirements
+
+| Requirement | Tests |
+|---|---|
+| Recovers after a sudden stop, keeps answering under bad traffic | `test_data_survives_a_sudden_stop` `test_garbage_does_not_stop_the_server` `test_silent_connections_do_not_block_others` |
+| Backup and tested restore, second drive, settings on screen | `test_backup_and_restore` `test_failing_second_folder_is_reported` `test_old_backups_are_trimmed` `test_bad_backups_are_refused` `test_backup_settings_from_the_screen` |
+| 10,000 projects | `test_ten_thousand_projects_stay_quick`: on the build machine, list and search took about 0.1 seconds and a full export 2 to 3 seconds |
+| Upgrade keeps data | `test_data_from_version_1_0_is_upgraded` |
+| No office data in the repository | `test_template_holds_no_office_data` |
+| Install, use, crash, upgrade and uninstall on Windows Server, Ubuntu 22.04 and 24.04, and Docker | GitHub workflows `Tests` and `Setup file` |
+
+## Not tested automatically
+
+- Windows 10 and 11 themselves (GitHub offers Windows Server only).
+- 25 people working at the same moment.
+- How the export looks when printed from Excel.

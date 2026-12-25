@@ -143,6 +143,10 @@ def create_app(folder: Path | None = None) -> Flask:
 
     @app.errorhandler(HTTPException)
     def http_error(e):
+        if e.code == 413:       # take in the rest, or the browser reports a lost connection instead of this page
+            body, left = request.environ["wsgi.input"], 64 * 1024 * 1024
+            while left > 0 and (chunk := body.read(65536)):
+                left -= len(chunk)
         text = {
             400: e.description,
             403: "Your role does not allow this. Ask an admin or manager if you need it.",

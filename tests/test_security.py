@@ -263,7 +263,8 @@ def test_files_outside_static_cannot_be_read(browser):
 
 def test_oversized_requests_are_refused(browser):
     b = browser("mona")
-    assert b.post("/import", {"cells": "a" * (13 * 1024 * 1024)}).status_code == 413
+    r = b.post("/import", {"cells": "a" * (13 * 1024 * 1024)})
+    assert r.status_code == 413 and "limit is 10 MB" in text(r)
 
 
 # ---------- logs ----------

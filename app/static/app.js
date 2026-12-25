@@ -80,6 +80,14 @@ if (kind) {
   show();
 }
 
+// Say so before sending a file that is too large.
+const file = $("#file");
+if (file) file.addEventListener("change", () => {
+  const big = file.files[0] && file.files[0].size > 10 * 1024 * 1024;
+  file.setCustomValidity(big ? "This file is larger than 10 MB." : "");
+  if (big) file.reportValidity();
+});
+
 // One click is enough.
 document.addEventListener("submit", e => {
   if (e.target === search || e.defaultPrevented) return;

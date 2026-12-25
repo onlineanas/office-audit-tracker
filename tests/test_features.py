@@ -240,6 +240,30 @@ def test_disabled_tester_stays_on_the_project_when_it_is_edited(browser, add, ui
     assert con.execute("SELECT user_id FROM project_testers").fetchone()[0] == uid["tara"]
 
 
+def test_two_testers_with_the_same_name(browser, add, uid, con):
+    """Found on the office PC: a swap between namesakes was lost."""
+    con.execute("UPDATE users SET full_name='Same Name' WHERE username IN ('tara','theo')")
+    pid = add(testers=[uid["tara"]])
+    browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "testers_shown": "1", "testers": str(uid["theo"])})
+    assert [r[0] for r in con.execute("SELECT user_id FROM project_testers")] == [uid["theo"]]
+
+
+def test_full_names_are_unique(browser, uid):
+    boss = browser("boss")
+    r = boss.post("/users", {"username": "tara2", "full_name": "tara  TEST", "role": "tester"})
+    assert r.status_code == 400 and "already called" in text(r)
+    assert boss.post(f"/users/{uid['theo']}/save", {"full_name": "Tara Test", "role": "tester", "active": "1"}).status_code == 400
+
+
+def test_shared_project_code_is_pointed_out(browser, add):
+    first = add(project_code="C-1")
+    pid = add(project_code="c-1")
+    m = browser("mona")
+    assert "is also used" not in text(m.get(f"/projects/{pid}"))
+    m.post(f"/projects/{pid}/edit", {"version": "1", "project_code": "C-1"})
+    assert f"also used by project {first}" in text(m.get(f"/projects/{pid}"))
+
+
 def test_overdue_and_due_soon_lists(browser, add):
     add(project_name="LATE", due_date=(date.today() - timedelta(days=1)).isoformat())
     add(project_name="SOON", due_date=(date.today() + timedelta(days=3)).isoformat())
@@ -321,6 +345,8 @@ def test_error_pages_are_friendly(browser, add):
     for url in ("/projects/99999999999999999999999", "/projects/-1", "/projects/0", "/projects/1.5"):
         assert b.get(url).status_code == 404
     assert b.post("/projects/1/stage", {"stage": "X"}).status_code == 404
+    for day in ("0001-01-01", "9999-12-31", "1969-12-31", "2026-02-30"):
+        assert b.get(f"/activity?from={day}&to={day}").status_code == 200
     pid = add()
     assert b.post(f"/projects/{pid}/stage", {"stage": "X"}).status_code == 400
     assert b.post(f"/projects/{pid}/edit", {"remarks": "no version"}).status_code == 400

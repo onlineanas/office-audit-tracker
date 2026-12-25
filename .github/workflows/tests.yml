@@ -3,6 +3,8 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "30 4 1 * *"      # monthly, for newly found faults in dependencies
 permissions:
   contents: read
 jobs:
@@ -106,3 +108,18 @@ jobs:
           docker compose exec -T tracker python -c "import sqlite3; assert sqlite3.connect('/data/tracker.db').execute('select count(*) from projects').fetchone()[0]==1"
       - if: failure()
         run: docker compose logs
+
+  code-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.13"}
+      - run: pip install -q bandit pip-audit semgrep
+      - name: Known faults in dependencies
+        run: pip-audit -r requirements.txt --require-hashes --disable-pip
+      - name: Bandit
+        run: bandit -q -r app manage.py -ll
+      - name: Semgrep, OWASP Top Ten and Python rules
+        if: always()
+        run: semgrep scan --metrics=off --config p/owasp-top-ten --config p/python --config p/flask --config p/javascript --config p/secrets --error app manage.py

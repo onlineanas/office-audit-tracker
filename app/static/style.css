@@ -150,7 +150,7 @@ h1 + section { margin-top: 1rem; }
 .empty { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 3rem 1.5rem; text-align: center; }
 .empty p { margin-inline: auto; }
 
-.row { display: flex; flex-wrap: wrap; gap: .6rem; margin: .8rem 0; }
+.buttons { display: flex; flex-wrap: wrap; gap: .6rem; margin: .8rem 0; }
 .start ol { margin: 0; padding-left: 1.2rem; display: flex; flex-wrap: wrap; gap: .3rem 2.5rem; }
 .start .done { color: var(--soft); }
 .start .done span { background: var(--mint); color: var(--green-dark); border-radius: 4px; padding: 0 .4rem; font-size: .85rem; }

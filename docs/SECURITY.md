@@ -1,12 +1,12 @@
 # Security test report
 
-Version 1.0.0, tested 26 December 2026. Every test here is automated and runs with `python -m pytest tests/test_security.py tests/test_operations.py tests/test_excel.py`.
+Version 1.1.0, tested 26 December 2026. The tests run with `python -m pytest`; the code scans run with them on GitHub, and the attack scan in the workflow `Attack scan`.
 
 | Threat | Protection | How it was tested | Result |
 |---|---|---|---|
 | Unauthorised access | Sign-in on every page; the server checks the role on every request | Every page and action opened without signing in and with each lower role. A new page without a permission test fails the build | Pass |
 | Tester changing others' work | Only assigned projects, only listed fields | Forged forms for other projects and for forbidden fields | Pass |
-| Password guessing | scrypt hashes; 5 failures lock the account for 5 minutes, 30 lock the address | Repeated wrong sign-ins, also from another address, and the time limit | Pass |
+| Password guessing | scrypt hashes; at least 12 characters; 5 failures lock the account for 5 minutes, 30 lock the address | Repeated wrong sign-ins, also from another address, and the time limit | Pass |
 | Finding valid usernames | Same answer for unknown and known names | Compared both answers | Pass |
 | SQL injection | Values are bound, never pasted into SQL | Attack strings in sign-in, search, sort, filters, project fields and the log filter | Pass |
 | Script injection | Output is escaped; the content security policy allows no inline script | Attack strings in names, fields, field labels, imports and addresses, checked on every page | Pass |

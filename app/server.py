@@ -49,7 +49,7 @@ def make_certificate(folder: Path, extra=()):
                 san.append(x509.DNSName(n))
             except ValueError:
                 log.warning("Skipping %r: not usable in a certificate", n)
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"Audit Tracker on {host}"[:64])])
     t = datetime.now(timezone.utc)
     cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
@@ -127,7 +127,7 @@ def build_server(app, cfg, folder):
     server = wsgi.Server((cfg["host"], cfg["port"]), app, numthreads=32, timeout=10, request_queue_size=64,
                          server_name="tracker")
     server.max_request_header_size = 32 * 1024
-    server.max_request_body_size = 13 * 1024 * 1024
+    server.max_request_body_size = 64 * 1024 * 1024    # the app refuses above 12 MB with a readable page
     server.error_log = lambda msg="", level=20, traceback=False: log.debug("%s", msg)
     if cfg["https"]:
         ensure_certificate(folder, cfg["hostnames"])

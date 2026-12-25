@@ -167,6 +167,13 @@ class Model:
                     return f["key"], row["id"]
         return None
 
+    def same_code(self, con, pid, values):
+        """A hint, not an error: one code can cover several audits."""
+        code = values.get("project_code")
+        rows = con.execute("SELECT id FROM projects WHERE id!=? AND archived=0 AND lower(json_extract(data,'$.project_code'))=lower(?) LIMIT 3",
+                           (pid, code)).fetchall() if code else []
+        return f"The project code {code} is also used by project {', '.join(str(r['id']) for r in rows)}" if rows else None
+
     def add(self, con, user, values, stage, tester_ids=(), action="added"):
         """Insert one project. The caller holds the transaction."""
         t = now()
@@ -212,6 +219,10 @@ class Model:
                 if clash:
                     raise Conflict(clash, p["version"], ", ".join(sorted(who)))
             changed = [k for k, v in new.items() if (v or "") != (old.get(k) or "")]
+            if tester_ids is not None and "testers" not in changed:
+                now_on = {r[0] for r in con.execute("SELECT user_id FROM project_testers WHERE project_id=?", (pid,))}
+                if set(tester_ids) != now_on:       # different people who share a name
+                    changed.append("testers")
             if not changed:
                 return []
             dup = self.duplicate_of(con, {k: new[k] for k in changed}, pid)
