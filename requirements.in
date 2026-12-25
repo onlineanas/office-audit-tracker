@@ -1,0 +1,6 @@
+flask
+cheroot
+openpyxl
+defusedxml
+cryptography
+tzdata; sys_platform == "win32"

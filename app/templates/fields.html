@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}Fields{% endblock %}
+{% block body %}
+<h1>Fields</h1>
+<p>Add your own details to every project. New fields are optional to fill in, can be searched, and come after the office columns in the Excel export.</p>
+{% if error %}<p class="flash error" role="alert">{{ error }}</p>{% endif %}
+{% set f = form if error and request.endpoint == 'main.fields' else {} %}
+<form method="post" action="{{ url_for('main.fields') }}" class="record">
+  {{ m.token() }}
+  <fieldset><legend>Add a field</legend>
+    <div class="field"><label for="label">Name</label><input id="label" name="label" value="{{ f.label }}" maxlength="60" placeholder="Example: Invoice number" required></div>
+    <div class="field"><label for="type">Kind</label><select id="type" name="type">{% for k, t in types.items() %}<option value="{{ k }}"{% if f.type == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></div>
+    <div class="field" data-when="choice"><label for="options">Choices, one on each line</label><textarea id="options" name="options" rows="4">{{ '\n' ~ (f.options or '') }}</textarea></div>
+    <div class="field wide"><div class="checks">
+      <label data-when="date"><input type="checkbox" name="calendar" value="1" checked>Show on the calendar</label>
+      <label><input type="checkbox" name="tester_edit" value="1"{% if f.tester_edit %} checked{% endif %}>Assigned testers can fill it in</label></div></div>
+    <div class="field wide"><button class="main">Add field</button></div>
+  </fieldset>
+</form>
+{% if rows %}<h2>Your fields</h2>
+<div class="cards">{% for r in rows %}
+  <section{% if not r.active %} class="off"{% endif %}>
+    <form method="post" action="{{ url_for('main.field_action', fid=r.id, action='save') }}">{{ m.token() }}
+      <label>Name<input name="label" value="{{ r.label }}" maxlength="60" required></label>
+      <p class="quiet">{{ types[r.type] }}{{ ', on the calendar' if r.calendar }}{{ ', hidden' if not r.active }}</p>
+      {% if r.type == 'choice' %}<label>Choices<textarea name="options" rows="{{ r.options|length + 1 }}">{{ '\n' ~ r.options|join('\n') }}</textarea></label>{% endif %}
+      <label class="check"><input type="checkbox" name="tester_edit" value="1"{% if r.tester_edit %} checked{% endif %}>Assigned testers can fill it in</label>
+      <button>Save</button>
+      <button class="link" formnovalidate formaction="{{ url_for('main.field_action', fid=r.id, action='hide' if r.active else 'show') }}">{{ 'Hide' if r.active else 'Show again' }}</button>
+    </form>
+  </section>{% endfor %}</div>
+<p class="quiet">Hiding a field takes it off projects and exports. What was filled in is kept and comes back when you show it again.</p>{% endif %}
+<h2>Office fields</h2>
+<p>These match your Excel sheet and are always there.</p>
+<ul class="names">{% for x in model.base %}<li>{{ x.label }}</li>{% endfor %}</ul>
+{% endblock %}

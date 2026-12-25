@@ -1,0 +1,214 @@
+# Office Audit Tracker
+
+A web app that replaces the Excel audit tracker. It runs on one office PC, and everyone else opens it in a browser on the office network. It needs no internet after installation.
+
+![Project list](docs/projects.png)
+
+**What it does**
+
+- Follows each project from proposal to closed: Proposal → Work order → Assigned → Testing → Report → Delivered → Closed
+- Has the 22 columns of the office sheet, plus optional fields an admin adds in the app
+- Exports to the office's own Excel layout, with its colours, widths, borders and number formats
+- Imports the existing Excel file, or cells pasted from Excel, and shows problems before saving anything
+- Searches everything while you type: name, client, code, tester, stage, date
+- Shows planning dates, audit periods and report dates on a calendar
+- Highlights what others changed since you last looked, and keeps who changed what, when, with old and new values
+- Logs every request, including failed and blocked ones, with user, IP address, browser, language and device ID
+
+## Install
+
+Pick one. On the office PC, first download this repository: green **Code** button → **Download ZIP**, then right-click the ZIP → **Extract All**.
+
+| Option | Best for | Effort |
+|---|---|---|
+| [Windows installer](#windows-one-click) | A normal office PC | One double-click |
+| [Linux installer](#linux-one-command) | An Ubuntu or Debian machine | One command |
+| [Docker](#docker) | A machine that already runs Docker | One command |
+| [By hand](#by-hand) | Trying it, or full control | A few commands |
+
+### Windows, one click
+
+Windows 10 or 11, 64-bit.
+
+1. Open the extracted folder and double-click **Install-Windows.bat**.
+2. Choose **Yes** when Windows asks for permission. If a blue “Windows protected your PC” box appears, choose **More info** → **Run anyway**.
+3. Wait until it says **Ready**. It shows the address, the username `admin` and a one-time password.
+4. Sign in and choose your own password.
+
+It downloads and installs everything needed, starts the tracker with Windows, restarts it if it stops, opens the firewall for the office network, and puts an **Audit Tracker** icon on the desktop. A Python that is already on the PC is not touched.
+
+The program is in `C:\Program Files\AuditTracker`. Your data is in `C:\ProgramData\AuditTracker`, which only administrators can open.
+
+<details><summary>Installing on a PC without internet</summary>
+
+On a PC with internet and Python 3.13, run these in the extracted folder, then copy the whole folder across and install as usual:
+
+```bat
+curl -Lo installers\windows\python.3.13.17.nupkg https://api.nuget.org/v3-flatcontainer/python/3.13.17/python.3.13.17.nupkg
+pip download --only-binary=:all: --platform win_amd64 --python-version 3.13 --require-hashes -r requirements.txt -d installers\windows\wheels
+```
+</details>
+
+### Linux, one command
+
+Ubuntu 22.04 or newer, Debian 12 or newer. In the extracted folder:
+
+```sh
+sudo bash installers/linux/install.sh
+```
+
+It prints the address and the first password. Data is in `/var/lib/audit-tracker`.
+
+### Docker
+
+In the extracted folder, create a file called `.env` with this PC's name and IP address, so the certificate matches:
+
+```
+AUDIT_TRACKER_HOSTNAMES=office-pc,192.168.1.10
+TZ=Asia/Kolkata
+```
+
+Then:
+
+```sh
+docker compose up -d --build
+docker compose exec tracker cat /data/FIRST-LOGIN.txt
+```
+
+Open `https://localhost:8443`. Data is in the Docker volume `tracker-data`. With Docker Desktop on Windows or Mac, the activity log shows Docker's address instead of each computer's IP, so use the Windows installer if you need the real addresses.
+
+### By hand
+
+Needs Python 3.10 or newer. On Windows, install it from [python.org](https://www.python.org/downloads/) and tick **Add python.exe to PATH**.
+
+```bat
+:: Windows
+py -m venv .venv
+.venv\Scripts\pip install --require-hashes -r requirements.txt
+.venv\Scripts\python manage.py run
+```
+
+```sh
+# Linux
+python3 -m venv .venv
+.venv/bin/pip install --require-hashes -r requirements.txt
+.venv/bin/python manage.py run
+```
+
+The first password is in `data/FIRST-LOGIN.txt`. The tracker runs until you close the window. Run by hand, it does not start with the PC.
+
+To look around with made-up projects first, run `manage.py --data demo-data demo`, then `manage.py --data demo-data run`.
+
+## Let the office connect
+
+1. On the tracker PC, open Command Prompt, run `ipconfig` and note the **IPv4 Address**, for example `192.168.1.10`.
+2. On another computer, open `https://192.168.1.10:8443`, or `https://PC-NAME:8443`.
+3. Ask whoever manages the router to reserve that IP address for the PC, so it does not change.
+4. On the tracker PC, turn off sleep: **Settings → System → Power → Sleep → Never**.
+
+If other computers cannot connect, check that Windows treats the network as **Private** (**Settings → Network & internet → your connection**).
+
+Do not open the ports on the internet router. The tracker is made for the office network only.
+
+### Remove the browser warning
+
+The tracker makes its own certificate, so other computers show a “not private” warning until they trust it. Once per computer:
+
+1. Open `https://PC-NAME:8443/certificate`. The file `audit-tracker.crt` downloads.
+2. Double-click it → **Install Certificate** → **Local Machine** → **Place all certificates in the following store** → **Trusted Root Certification Authorities** → **Finish**.
+3. Restart the browser.
+
+If the PC's name or IP address changes, run `new-certificate` (see [Admin commands](#admin-commands)), restart the tracker and repeat this.
+
+## First steps
+
+1. **Users**: add everyone with a role. Each gets a one-time password that is shown once.
+2. **Import**: choose your current Excel file, check the rows and import. Dates are read day first.
+3. Assign testers to the projects that are still running.
+4. **Fields**: add anything the office sheet lacks.
+
+| Role | Can do |
+|---|---|
+| Admin | Everything, including users, fields, archive, activity log and backups |
+| Manager | Add, edit, assign, import and export |
+| Tester | View and export all; on assigned projects, change stage, audit progress, report dates, overall status and remarks |
+| Viewer | View and export |
+
+Tell staff that activity is recorded. The sign-in page also says so.
+
+Date boxes follow the browser's language. If they show month first, set the browser's language to **English (India)**.
+
+## Backup and restore
+
+A backup is made at every start and daily at 13:00, in the `backups` folder of the data folder. The newest 30 are kept. **Set a second folder on another drive**, because a backup on the same disk is lost with that disk.
+
+1. Open Notepad as administrator and open `C:\ProgramData\AuditTracker\config.json`.
+2. Set `"backup_second_folder": "E:\\TrackerBackups"`, with double backslashes. For a USB drive or a second disk, give the tracker access once, in Command Prompt as administrator: `icacls E:\TrackerBackups /grant "*S-1-5-19:(OI)(CI)M"`
+3. Restart the tracker and look at **System** in the app. It reports a copy that failed.
+
+To restore, use `restore` below with a backup file. The current data is saved first, so a restore can be undone. Test a restore once a quarter.
+
+Backups hold all client data and are not encrypted. Keep that drive locked away, or encrypt it with BitLocker.
+
+## Admin commands
+
+| | Start commands with |
+|---|---|
+| Windows | `"C:\Program Files\AuditTracker\tracker.bat"` in Command Prompt as administrator |
+| Linux | `sudo audit-tracker` |
+| Docker | `docker compose exec tracker python manage.py` |
+
+| Command | What it does |
+|---|---|
+| `reset-password admin` | New one-time password when an admin is locked out |
+| `backup` | Back up now |
+| `restore "path\to\tracker-….db"` | Replace all data with a backup |
+| `new-certificate` | New HTTPS certificate |
+| `check` | Check settings and database |
+
+**Restart**: Windows `schtasks /end /tn "Audit Tracker"` then `schtasks /run /tn "Audit Tracker"`. Linux `sudo systemctl restart audit-tracker`. Docker `docker compose restart`.
+
+## Upgrade and remove
+
+**Upgrade**: download the new version and run the same installer again. It backs up first and keeps all data, users and settings. With Docker, run `docker compose up -d --build`.
+
+**Remove**: double-click `Uninstall-Windows.bat`, or run `sudo bash installers/linux/uninstall.sh`. Data and backups stay until you delete the data folder yourself.
+
+## Settings
+
+`config.json` in the data folder. Restart after a change.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `port` | 8443 | Address port. On Windows, run the installer again after changing it, to update the firewall |
+| `https` | true | Keep on. Off sends passwords unprotected |
+| `http_redirect_port` | 8080 | Sends `http://` visitors to the secure address; 0 turns it off |
+| `hostnames` | [] | Extra names or IPs for the certificate |
+| `session_idle_hours` | 8 | Sign out after this long without use |
+| `backup_time`, `backup_keep`, `backup_second_folder` | 13:00, 30, none | Backups |
+
+Most extra fields are easiest to add in the app. To rename office fields, change their choices or change the stages, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades.
+
+## If something goes wrong
+
+| Problem | Do this |
+|---|---|
+| Page does not open on the tracker PC | Restart the PC, wait two minutes. Then look at `logs\app.log` in the data folder |
+| Opens on the PC but not on others | See [Let the office connect](#let-the-office-connect) |
+| “Too many wrong attempts” | Wait 5 minutes, or an admin gives a new password under **Users** |
+| No admin can sign in | `reset-password admin` |
+| “Something went wrong” with a reference | Find that number in `logs\app.log` |
+| An import row is refused | The page names the row, column and reason. Fix it in Excel and import again; rows already in are skipped |
+
+## For developers
+
+Python, Flask, SQLite and the Cheroot web server; plain HTML, CSS and JavaScript with no build step.
+
+```sh
+pip install -r requirements.txt pytest
+python -m pytest
+```
+
+GitHub Actions runs the tests on Windows and Linux, and tries each installer on a clean machine: install, use, crash, upgrade, uninstall. What was tested against common attacks is in [docs/SECURITY.md](docs/SECURITY.md).
+
+Never commit office data. `.gitignore` blocks Excel files and databases except the empty template.

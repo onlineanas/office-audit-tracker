@@ -1,0 +1,26 @@
+[Unit]
+Description=Office Audit Tracker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=audittracker
+ExecStart=/opt/audit-tracker/venv/bin/python /opt/audit-tracker/manage.py --data /var/lib/audit-tracker run
+WorkingDirectory=/opt/audit-tracker
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/audit-tracker
+# A second backup folder outside /var/lib/audit-tracker needs its own ReadWritePaths line.
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

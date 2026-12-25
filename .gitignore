@@ -1,0 +1,14 @@
+data/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.env
+*.db
+*.db-*
+*.key
+*.crt
+# Office workbooks hold client data. Only the empty export template belongs here.
+*.xlsx
+!app/export_template.xlsx

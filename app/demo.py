@@ -1,0 +1,64 @@
+"""Made-up projects for trying the tracker. No real organization is used."""
+import random
+import sys
+from datetime import date, timedelta
+
+from . import auth, db
+
+PASSWORD = "Demo-Tracker-2026"
+PEOPLE = [("meera", "Meera Demo", "manager"), ("arun", "Arun Demo", "tester"), ("divya", "Divya Demo", "tester"),
+          ("nikhil", "Nikhil Demo", "tester"), ("viewer", "Viewer Demo", "viewer")]
+CLIENTS = [("Example Water Board", "Government Sector", "Kochi, Kerala 682001"),
+           ("Sample Health Mission", "Government Sector", "Bengaluru, Karnataka 560001"),
+           ("Testville Cooperative Bank", "Private Sector", "Chennai, Tamil Nadu 600001"),
+           ("Northwind Traders Pvt Ltd", "Private Sector", "Pune, Maharashtra 411001"),
+           ("Acme Learning Systems", "Private Sector", "Hyderabad, Telangana 500001"),
+           ("Demo Transport Authority", "Government Sector", "Thiruvananthapuram, Kerala 695001")]
+APPS = ["PORTAL", "CITIZEN APP", "PAYMENTS", "HOMEPAGE", "INTRANET", "BOOKING"]
+
+
+def fill(app, count=48):
+    rnd, model = random.Random(7), app.config["MODEL"]      # nosec B311 - demo data only
+    con = db.connect(app.config["FOLDER"])
+    if con.execute("SELECT 1 FROM projects").fetchone():
+        sys.exit("This tracker already has projects. Demo data only goes into an empty one.")
+    with db.tx(con):
+        ids = {}
+        for name, full, role in PEOPLE:
+            ids[name], _ = auth.create_user(con, name, full, role, PASSWORD)
+            con.execute("UPDATE users SET must_change=0 WHERE id=?", (ids[name],))
+        boss = con.execute("SELECT * FROM users WHERE username='meera'").fetchone()
+        for n in range(1, count + 1):
+            client, sector, address = rnd.choice(CLIENTS)
+            stage = rnd.choices(range(7), [2, 3, 3, 6, 4, 2, 4])[0]
+            kind = rnd.choice(["WEB", "WEB", "API", "MOBILE", "NETWORK"])
+            start = date.today() - timedelta(days=rnd.randint(0, 90))
+            who = rnd.sample(["arun", "divya", "nikhil"], rnd.choice([1, 1, 2])) if stage >= 2 else []
+            first = client.split()[0].upper()
+            v = {"project_name": f"{first}/{kind}/{rnd.choice(APPS)}", "project_code": f"DEMO-{100 + n}-2026", "client_name": client,
+                 "entry_date": start.isoformat(), "auditee_name": client, "auditee_address": address, "auditee_sector": sector,
+                 "audit_type": kind, "audit_scope": f"https://app{n}.example.com", "proposal_date": start.isoformat(),
+                 "auditee_contact": f"Contact {n}, IT Officer, contact{n}@example.com", "overall_status": "Completed" if stage == 6 else "Ongoing",
+                 "audit_progress": "Audit Started" if stage >= 3 else "Not Started"}
+            if stage >= 1:
+                v |= {"po_number": f"PO/{200 + n}/2026", "work_order_date": (start + timedelta(days=5)).isoformat(),
+                      "due_date": (start + timedelta(days=rnd.randint(30, 110))).isoformat()}
+            if stage >= 2:
+                v["ambak_audit_number"] = f"AUD2026{n:08d}"
+                v["ambak_status"] = "Finalized" if stage >= 5 else "Added"
+            if stage >= 3:
+                a, b = start + timedelta(days=10), start + timedelta(days=17)
+                name = dict((u, f) for u, f, _ in PEOPLE)[who[0]].split()[0]
+                v["auditor_names"] = f"Version 1 - {name}"
+                v["auditing_period"] = f"Version 1 - {a:%d-%m-%Y} to {b:%d-%m-%Y}"
+                if stage >= 4:
+                    v["report_status"] = f"Version 1 - {b + timedelta(days=3):%d-%m-%Y}"
+            if stage == 6:
+                v |= {"certificate_status": "Issued", "certificate_number": f"DEMO/CERT/{n:03d}"}
+            clean, errors = model.clean(v)
+            if errors:
+                raise RuntimeError(errors)
+            model.add(con, boss, clean, model.stages[stage], [ids[w] for w in who])
+    con.close()
+    print(f"Added {count} made-up projects and these users: {', '.join(p[0] for p in PEOPLE)}. Password for all: {PASSWORD}\n"
+          "Do not use this data folder for real work.")

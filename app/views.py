@@ -1,0 +1,693 @@
+"""Pages."""
+import calendar as cal
+import json
+import re
+import secrets
+import sqlite3
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, send_file, url_for
+
+from . import auth, backup, excel
+from .auth import is_admin, is_manager, role_required
+from .db import meta, now, tx
+from .projects import Conflict, mark_seen, tester_names
+
+bp = Blueprint("main", __name__)
+OPEN = {"main.login", "main.healthz", "main.certificate", "static"}
+PAGE = 50
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def M():
+    return current_app.config["MODEL"]
+
+
+def log_event(event, detail="", outcome=None):
+    g.event, g.detail = event, detail
+    if outcome:
+        g.outcome = outcome
+
+
+def people(active_only=True):
+    """Users who can be assigned to a project."""
+    return g.db.execute("SELECT id,full_name,active FROM users WHERE role!='viewer' AND active>=? "
+                        "ORDER BY full_name COLLATE NOCASE", (int(active_only),)).fetchall()
+
+
+def get_project(pid):
+    row = g.db.execute("SELECT p.*, c.full_name AS created_name, u.full_name AS updated_name FROM projects p "
+                       "JOIN users c ON c.id=p.created_by JOIN users u ON u.id=p.updated_by WHERE p.id=?", (pid,)).fetchone()
+    if not row or (row["archived"] and not is_admin()):
+        abort(404)
+    p = {**dict(row), "data": json.loads(row["data"])}
+    p["tester_ids"] = {r[0] for r in g.db.execute("SELECT user_id FROM project_testers WHERE project_id=?", (pid,))}
+    p["testers"] = tester_names(g.db, pid)
+    return p
+
+
+def editable(p):
+    """Field keys this user may change on this project."""
+    if p["archived"]:
+        return set()
+    if is_manager():
+        return {f["key"] for f in M().fields} | {"stage", "testers"}
+    if g.user["role"] == "tester" and g.user["id"] in p["tester_ids"]:
+        return M().tester_keys
+    return set()
+
+
+# ---------- sign in ----------
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    if g.user:
+        return redirect("/")
+    if request.method == "GET":
+        return render_template("login.html", next=request.args.get("next", ""))
+    name, pw = request.form.get("username", "").strip(), request.form.get("password", "")
+    result, user = auth.verify(g.db, name, pw) if name and len(pw) <= 200 else ("wrong", None)
+    if result != "ok":
+        g.log_user = auth.masked_name(g.db, name) if name else None
+        locked = result == "locked"
+        log_event("Sign-in blocked" if locked else "Sign-in failed",
+                  "Too many wrong passwords" if locked else "Wrong username or password", "blocked" if locked else "failed")
+        error = ("Too many wrong attempts. Wait 5 minutes and try again." if locked
+                 else "That username and password do not match.")
+        return render_template("login.html", error=error, username=name, next=request.form.get("next", "")), 429 if locked else 401
+    resp = redirect(auth.safe_next(request.form.get("next")))
+    auth.set_cookie(resp, auth.cookie_name(), auth.start_session(g.db, user["id"]))
+    g.log_user = user["username"]
+    log_event("Signed in")
+    return resp
+
+
+@bp.post("/logout")
+def logout():
+    auth.end_session(g.db)
+    log_event("Signed out")
+    resp = redirect(url_for("main.login"))
+    resp.delete_cookie(auth.cookie_name(), path="/", secure=current_app.config["HTTPS"], httponly=True, samesite="Lax")
+    return resp
+
+
+@bp.route("/password", methods=["GET", "POST"])
+def password():
+    error = None
+    if request.method == "POST":
+        old, new = request.form.get("old", ""), request.form.get("new", "")
+        result, _ = auth.verify(g.db, g.user["username"], old[:200])
+        if result == "locked":
+            error = "Too many wrong attempts. Wait 5 minutes and try again."
+        elif result != "ok":
+            error = "The current password is wrong."
+        elif new != request.form.get("again", ""):
+            error = "The two new passwords are different."
+        elif new == old:
+            error = "Choose a password you are not using now."
+        else:
+            error = auth.password_problem(new, g.user["username"])
+        if not error:
+            with tx(g.db):
+                auth.set_password(g.db, g.user["id"], new, False)
+            if g.user["username"].lower() == "admin":
+                (current_app.config["FOLDER"] / "FIRST-LOGIN.txt").unlink(missing_ok=True)
+            log_event("Changed own password")
+            flash("Password changed.")
+            resp = redirect("/")
+            auth.set_cookie(resp, auth.cookie_name(), auth.start_session(g.db, g.user["id"]))
+            return resp
+        log_event("Password change failed", error, "failed")
+    return render_template("password.html", error=error), 400 if error else 200
+
+
+# ---------- project list ----------
+@bp.get("/")
+def home():
+    return redirect(url_for("main.projects"))
+
+
+@bp.get("/projects")
+def projects():
+    args = request.args.to_dict()
+    today = date.today()
+    try:
+        page = max(1, min(int(args.get("page", 1)), 100_000))
+    except ValueError:
+        page = 1
+    if args.get("view") == "archived" and not is_admin():
+        abort(403)
+    total = M().count(g.db, g.user, args, today)
+    pages = max(1, -(-total // PAGE))
+    page = min(page, pages)
+    rows = M().search(g.db, g.user, args, today, PAGE, (page - 1) * PAGE)
+    views = [("", "All"), ("new", "New to you"), ("overdue", "Overdue"), ("week", "Due in 7 days")]
+    if g.user["role"] != "viewer":
+        views.insert(1, ("mine", "Assigned to me"))
+    if is_admin():
+        views.append(("archived", "Archived"))
+    counts = {v: M().count(g.db, g.user, {"view": v}, today) for v, _ in views if v in ("mine", "new", "overdue", "week")}
+    if args.get("q"):
+        log_event("Searched", f"“{args['q'][:100]}”, {total} found")
+    recent = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def link(**kw):
+        merged = {**{k: v for k, v in args.items() if k in LIST_ARGS and k != "page"}, **kw}
+        return url_for("main.projects", **{k: v for k, v in merged.items() if v})
+    return render_template("projects.html", rows=rows, total=total, page=page, pages=pages, args=args, link=link,
+                           views=views, counts=counts, stages=M().stage_counts(g.db, g.user, args, today), people=people(False),
+                           recent=recent, wide=args.get("cols") == "all", per_page=PAGE,
+                           any_projects=total or g.db.execute("SELECT 1 FROM projects WHERE archived=0").fetchone(),
+                           sheet=[f for f in M().fields if f["key"] != "project_name"])
+
+
+LIST_ARGS = {"q", "stage", "tester", "view", "sort", "dir", "page", "cols"}
+
+
+@bp.post("/projects/seen")
+def all_seen():
+    mark_seen(g.db, g.user["id"])
+    log_event("Marked all changes as seen")
+    return redirect(url_for("main.projects"))
+
+
+# ---------- one project ----------
+def suggestions():
+    """Values already used, offered while typing (client names and so on)."""
+    out = {}
+    for f in M().fields:
+        if f.get("remember"):
+            path = f"$.{f['key']}"
+            out[f["key"]] = [r[0] for r in g.db.execute(
+                "SELECT DISTINCT json_extract(data,?) v FROM projects WHERE v IS NOT NULL ORDER BY v COLLATE NOCASE LIMIT 1000", (path,))]
+        elif f["type"] == "suggest":
+            out[f["key"]] = f["options"]
+    return out
+
+
+def form_page(p, values, errors, status=200, **extra):
+    allowed = editable(p) if p else {f["key"] for f in M().fields} | {"stage", "testers"}
+    return render_template("form.html", p=p, v=values, errors=errors, allowed=allowed, people=people(),
+                           suggest=suggestions(), **{"theirs": {}, "message": None, **extra}), status
+
+
+def picked_testers():
+    """(ids, valid) from the form."""
+    valid = {u["id"] for u in people()}
+    ids = {int(i) for i in request.form.getlist("testers") if i.isdecimal() and len(i) < 12}
+    return sorted(ids & valid), ids <= valid
+
+
+@bp.route("/projects/new", methods=["GET", "POST"])
+@role_required("admin", "manager")
+def new_project():
+    if request.method == "GET":
+        return form_page(None, {"stage": M().stages[0], "entry_date": date.today().isoformat(), "tester_ids": set()}, {})
+    values, errors = M().clean(request.form)
+    stage = request.form.get("stage", "")
+    ids, ok = picked_testers()
+    if stage not in M().stages:
+        errors["stage"] = "Choose a stage."
+    if not ok:
+        errors["testers"] = "One of the chosen testers is no longer available."
+    pid = None
+    if not errors:
+        with tx(g.db):
+            dup = M().duplicate_of(g.db, values)
+            if dup:
+                errors[dup[0]] = f"Project {dup[1]} already has this number."
+            else:
+                pid = M().add(g.db, g.user, values, stage, ids)
+    if errors:
+        log_event("Project not saved", "; ".join(M().label(k) for k in errors), "failed")
+        return form_page(None, {**request.form.to_dict(), "tester_ids": set(ids)}, errors, 400)
+    log_event("Added project", f"#{pid} {values['project_name']}")
+    flash("Project added.")
+    for n in M().notes(values):
+        flash(n, "note")
+    return redirect(url_for("main.project", pid=pid))
+
+
+@bp.get("/projects/<int:pid>")
+def project(pid):
+    p = get_project(pid)
+    seen = g.db.execute("SELECT change_id FROM seen WHERE user_id=? AND project_id=?", (g.user["id"], pid)).fetchone()
+    since = max(seen[0] if seen else 0, g.user["baseline"])
+    rows = g.db.execute("SELECT * FROM changes WHERE project_id=? ORDER BY id DESC", (pid,)).fetchall()
+    history, fresh = [], set()
+    for c in rows:
+        unread = c["id"] > since and c["user_id"] != g.user["id"]
+        if unread and c["field"]:
+            fresh.add(c["field"])
+        if not history or (history[-1]["version"], history[-1]["action"]) != (c["version"], c["action"]):
+            history.append({**dict(c), "unread": unread, "items": []})
+        if c["field"]:
+            history[-1]["items"].insert(0, c)
+    for h in history:
+        if h["new"] and not h["field"]:
+            first = json.loads(h["new"])
+            h["first"] = [(k, first[k]) for k in ["stage", "testers", *[f["key"] for f in M().fields]] if first.get(k)]
+    mark_seen(g.db, g.user["id"], pid)
+    log_event("Viewed project", f"#{pid} {p['data'].get('project_name', '')}")
+    return render_template("project.html", p=p, history=history, fresh=fresh, allowed=editable(p), notes=M().notes(p["data"]))
+
+
+@bp.route("/projects/<int:pid>/edit", methods=["GET", "POST"])
+def edit_project(pid):
+    p = get_project(pid)
+    allowed = editable(p)
+    if not allowed:
+        g.detail = f"#{pid}: not assigned to this project" if g.user["role"] == "tester" else f"#{pid}"
+        abort(403)
+    current = {**p["data"], "stage": p["stage"], "tester_ids": p["tester_ids"], "version": p["version"]}
+    if request.method == "GET":
+        return form_page(p, current, {})
+    known = {f["key"] for f in M().fields} | {"stage", "testers"}
+    if (set(request.form) & known) - allowed:
+        log_event("Not allowed", f"#{pid}: tried to change {', '.join(sorted((set(request.form) & known) - allowed))}")
+        abort(403)
+    if not request.form.get("version", "").isdecimal() or len(request.form["version"]) > 9:
+        abort(400, "This form is incomplete. Reload the page and try again.")
+    # Only what the form sent is changed, so a partial form can never blank other fields.
+    values, errors = M().clean(request.form, set(request.form) & allowed)
+    for k in [k for k in errors if p["data"].get(k) and values[k] == p["data"][k]]:
+        del errors[k]       # an old value that is no longer offered may stay as it is
+    ids = None
+    if "stage" in request.form:
+        values["stage"] = request.form["stage"]
+        if values["stage"] not in M().stages:
+            errors["stage"] = "Choose a stage."
+    if "testers" in allowed and "testers_shown" in request.form:
+        ids, ok = picked_testers()
+        # Someone disabled since they were assigned is not on the form. Keep them on the project.
+        ids = sorted(set(ids) | (p["tester_ids"] - {u["id"] for u in people()}))
+        if not ok:
+            errors["testers"] = "One of the chosen testers is no longer available."
+    dup = None if errors else M().duplicate_of(g.db, values, pid)
+    if dup:
+        errors[dup[0]] = f"Project {dup[1]} already has this number."
+    entered = {**current, **request.form.to_dict(), "tester_ids": set(ids) if ids is not None else p["tester_ids"]}
+    if errors:
+        log_event("Project not saved", f"#{pid} " + "; ".join(M().label(k) for k in errors), "failed")
+        return form_page(p, entered, errors, 400)
+    try:
+        changed = M().update(g.db, g.user, pid, int(request.form["version"]), values, ids)
+    except Conflict as c:
+        log_event("Edit clash", f"#{pid} with {c.who}", "failed")
+        return form_page(p, {**entered, "version": c.version}, {}, 409, theirs=c.theirs, message=(
+            f"{c.who} changed the same details while you were editing. Their values are shown below yours. "
+            "Correct yours if needed, then save again."))
+    log_event("Edited project", f"#{pid}: {', '.join(changed)}" if changed else f"#{pid}: nothing changed")
+    flash("Saved." if changed else "Nothing was changed.")
+    for n in M().notes({**p["data"], **values}):
+        flash(n, "note")
+    return redirect(url_for("main.project", pid=pid))
+
+
+@bp.post("/projects/<int:pid>/stage")
+def set_stage(pid):
+    p = get_project(pid)
+    if "stage" not in editable(p):
+        g.detail = f"#{pid}"
+        abort(403)
+    stage = request.form.get("stage", "")
+    if stage not in M().stages:
+        abort(400, "That stage does not exist.")
+    if M().update(g.db, g.user, pid, p["version"], {"stage": stage}):
+        log_event("Moved project", f"#{pid}: {p['stage']} → {stage}")
+        flash(f"Moved to {stage}.")
+    return redirect(url_for("main.project", pid=pid))
+
+
+@bp.post("/projects/<int:pid>/<any(archive,restore):action>")
+@role_required("admin")
+def archive(pid, action):
+    get_project(pid)
+    M().set_archived(g.db, g.user, pid, action == "archive")
+    log_event("Archived project" if action == "archive" else "Restored project", f"#{pid}")
+    flash("Archived. You can find it under Archived and restore it." if action == "archive" else "Restored.")
+    return redirect(url_for("main.projects") if action == "archive" else url_for("main.project", pid=pid))
+
+
+# ---------- calendar ----------
+@bp.get("/calendar")
+def calendar():
+    today = date.today()
+    m = re.fullmatch(r"(\d{4})-(\d{2})", request.args.get("month", ""))
+    year, month = (int(m[1]), int(m[2])) if m else (today.year, today.month)
+    if not (1990 <= year <= 2100 and 1 <= month <= 12):
+        year, month = today.year, today.month
+    mine = request.args.get("mine") == "1"
+    weeks = cal.Calendar(0).monthdatescalendar(year, month)
+    sql = ("SELECT e.*, json_extract(p.data,'$.project_name') name, json_extract(p.data,'$.client_name') client, p.stage "
+           "FROM events e JOIN projects p ON p.id=e.project_id WHERE p.archived=0 AND e.date BETWEEN ? AND ?")
+    params = [weeks[0][0].isoformat(), weeks[-1][-1].isoformat()]
+    if mine:
+        sql += " AND EXISTS(SELECT 1 FROM project_testers t WHERE t.project_id=p.id AND t.user_id=?)"
+        params.append(g.user["id"])
+    days = {}
+    for e in g.db.execute(sql + " ORDER BY e.date, e.kind='due_date' DESC, name", params):
+        days.setdefault(e["date"], []).append({**dict(e), "late": e["kind"] == "due_date" and e["date"] < today.isoformat()
+                                               and e["stage"] not in M().done})
+    first = date(year, month, 1)
+    return render_template("calendar.html", weeks=weeks, days=days, first=first, mine=mine,
+                           prev=(first - timedelta(days=1)).strftime("%Y-%m"), next=(first + timedelta(days=32)).strftime("%Y-%m"))
+
+
+# ---------- Excel ----------
+@bp.get("/export")
+def export():
+    args = request.args.to_dict()
+    if args.get("view") == "archived" and not is_admin():
+        abort(403)
+    args = {k: v for k, v in args.items() if k in LIST_ARGS | {"details"}}
+    if not args.get("sort"):
+        args.update(sort="id", dir="asc")
+    rows = M().search(g.db, g.user, args, date.today())
+    from . import local_time
+    out = excel.export(M().template, M(), rows, args.get("details") == "1", local_time)
+    log_event("Exported to Excel", f"{len(rows)} projects")
+    return send_file(out, mimetype=XLSX, as_attachment=True, download_name=f"Audit Tracker {date.today():%Y-%m-%d}.xlsx")
+
+
+@bp.route("/import", methods=["GET", "POST"])
+@role_required("admin", "manager")
+def import_start():
+    error = None
+    if request.method == "POST":
+        try:
+            upload, text = request.files.get("file"), request.form.get("cells", "")
+            if upload and upload.filename:
+                if not upload.filename.lower().endswith((".xlsx", ".xlsm")):
+                    raise excel.ImportProblem("Choose an Excel file ending in .xlsx. Older .xls files need to be saved as .xlsx first.")
+                preview, source = excel.build_preview(g.db, M(), excel.read_workbook(upload.stream)), upload.filename[:100]
+            elif text.strip():
+                preview, source = excel.build_preview(g.db, M(), [excel.read_paste(text)], pasted=True), "pasted cells"
+            else:
+                raise excel.ImportProblem("Choose a file or paste some cells first.")
+            iid = secrets.token_urlsafe(16)
+            with tx(g.db):
+                g.db.execute("DELETE FROM imports WHERE created_at < ?", (time.time() - 86400,))
+                g.db.execute("INSERT INTO imports VALUES(?,?,?,?)",
+                             (iid, g.user["id"], time.time(), json.dumps({**preview, "source": source}, ensure_ascii=False)))
+            log_event("Checked an import", f"{source}: {len(preview['rows'])} rows")
+            return redirect(url_for("main.import_check", iid=iid))
+        except excel.ImportProblem as exc:
+            error = str(exc)
+            log_event("Import refused", error, "failed")
+    return render_template("import.html", error=error), 400 if error else 200
+
+
+@bp.route("/import/<iid>", methods=["GET", "POST"])
+@role_required("admin", "manager")
+def import_check(iid):
+    row = g.db.execute("SELECT * FROM imports WHERE id=? AND user_id=?", (iid, g.user["id"])).fetchone()
+    if not row:
+        abort(404)
+    data = json.loads(row["payload"])
+    rows = data["rows"]
+    counts = {s: sum(r["status"] == s for r in rows) for s in ("ok", "bad", "duplicate")}
+    if request.method == "GET":
+        rows = sorted(rows, key=lambda r: ("bad", "duplicate", "ok").index(r["status"]))
+        return render_template("import_check.html", data=data, rows=rows[:300], counts=counts, total=len(rows))
+    added = late = 0
+    with tx(g.db):
+        if not g.db.execute("DELETE FROM imports WHERE id=?", (iid,)).rowcount:
+            abort(404)      # a double click already imported it
+        for r in rows:
+            if r["status"] != "ok":
+                continue
+            if M().duplicate_of(g.db, r["values"]):     # added by someone else since the check
+                late += 1
+                continue
+            M().add(g.db, g.user, r["values"], r["stage"], action="imported")
+            added += 1
+    skipped = len(rows) - added
+    log_event("Imported projects", f"{added} added, {skipped} skipped, from {data['source']}")
+    flash(f"{added} project{'s' if added != 1 else ''} added." + (f" {skipped} rows were left out." if skipped else ""))
+    return redirect(url_for("main.projects"))
+
+
+# ---------- activity log ----------
+QUIET = ("Viewed page", "Viewed project", "Searched", "Request")
+
+
+def activity_filter(args):
+    where, params = ["1=1"], []
+    if args.get("user"):
+        where.append("user_name=? COLLATE NOCASE")
+        params.append(args["user"][:200])
+    if args.get("show") in ("failed", "blocked", "error"):
+        where.append("outcome=?")
+        params.append(args["show"])
+    elif args.get("show") != "all":
+        where.append(f"(outcome!='ok' OR event NOT IN ({','.join('?' * len(QUIET))}))")
+        params += QUIET
+    if args.get("q"):
+        like = "%" + args["q"][:100].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        cols = ("event", "detail", "ip", "path", "browser", "device_id", "user_name")
+        where.append("(" + " OR ".join(f"{c} LIKE ? ESCAPE '\\'" for c in cols) + ")")
+        params += [like] * len(cols)
+    for key, op, clock in (("from", ">=", "00:00:00"), ("to", "<=", "23:59:59")):
+        try:
+            t = datetime.fromisoformat(f"{args.get(key, '')}T{clock}").astimezone(timezone.utc)
+        except (ValueError, OverflowError):
+            continue
+        where.append(f"at {op} ?")
+        params.append(t.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    return " AND ".join(where), params
+
+
+@bp.get("/activity")
+@role_required("admin")
+def activity():
+    args = request.args.to_dict()
+    where, params = activity_filter(args)
+    page = min(int(args["page"]), 100_000) if args.get("page", "").isdecimal() and len(args["page"]) < 9 else 1
+    page = max(page, 1)
+    rows = g.db.execute(f"SELECT * FROM activity WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",  # nosec B608
+                        [*params, PAGE + 1, (page - 1) * PAGE]).fetchall()
+    day = (datetime.now(timezone.utc) - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    c = g.db.execute("SELECT COALESCE(SUM(event='Signed in'),0) signins, COALESCE(SUM(event='Sign-in failed'),0) fails, "
+                     "COALESCE(SUM(outcome='blocked'),0) blocked, COALESCE(SUM(outcome='error'),0) errors "
+                     "FROM activity WHERE at>=?", (day,)).fetchone()
+    names = [r[0] for r in g.db.execute("SELECT username FROM users ORDER BY username")]
+
+    def link(**kw):
+        return url_for("main.activity", **{k: v for k, v in {**args, "page": None, **kw}.items() if v})
+    return render_template("activity.html", rows=rows[:PAGE], more=len(rows) > PAGE, page=page, args=args, c=c, names=names, link=link)
+
+
+@bp.get("/activity/export")
+@role_required("admin")
+def activity_export():
+    from . import local_time
+    where, params = activity_filter(request.args.to_dict())
+    rows = g.db.execute(f"SELECT * FROM activity WHERE {where} ORDER BY id DESC LIMIT 50000", params).fetchall()  # nosec B608
+    out = excel.simple_workbook(
+        "Activity", ["Time", "User", "What happened", "Result", "Details", "IP address", "Browser", "Language", "Device ID",
+                     "Method", "Page", "Status", "Full browser text"],
+        [[local_time(r["at"]), r["user_name"], r["event"], r["outcome"], r["detail"], r["ip"], r["browser"], r["language"],
+          r["device_id"], r["method"], r["path"], r["status"], r["user_agent"]] for r in rows],
+        [20, 18, 24, 10, 44, 16, 24, 18, 34, 9, 34, 8, 60])
+    log_event("Exported activity log", f"{len(rows)} rows")
+    return send_file(out, mimetype=XLSX, as_attachment=True, download_name=f"Activity log {date.today():%Y-%m-%d}.xlsx")
+
+
+# ---------- users ----------
+@bp.route("/users", methods=["GET", "POST"])
+@role_required("admin")
+def users():
+    error, shown = None, None
+    if request.method == "POST":
+        name, full = request.form.get("username", "").strip(), " ".join(request.form.get("full_name", "").split())
+        role = request.form.get("role", "")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{3,40}", name):
+            error = "Username: 3 to 40 letters, numbers, dots, dashes or underscores."
+        elif not 1 <= len(full) <= 80:
+            error = "Enter the person's name (up to 80 characters)."
+        elif role not in auth.ROLES:
+            error = "Choose a role."
+        else:
+            try:
+                with tx(g.db):
+                    _, pw = auth.create_user(g.db, name, full, role)
+                shown = (name, pw)
+                log_event("Added user", f"{name} as {role}")
+            except sqlite3.IntegrityError:
+                error = f"The username {name} is already used."
+        if error:
+            log_event("User not added", error, "failed")
+    return users_page(error, shown)
+
+
+def users_page(error=None, shown=None):
+    rows = g.db.execute("SELECT u.*, (SELECT COUNT(*) FROM project_testers t JOIN projects p ON p.id=t.project_id "
+                        "WHERE t.user_id=u.id AND p.archived=0) AS n, (SELECT MAX(at) FROM activity a WHERE a.user_name=u.username "
+                        "AND a.event='Signed in') AS last FROM users u ORDER BY u.active DESC, u.full_name COLLATE NOCASE").fetchall()
+    return render_template("users.html", rows=rows, error=error, shown=shown, help=auth.ROLE_HELP, form=request.form), 400 if error else 200
+
+
+@bp.post("/users/<int:uid>/<any(save,reset):action>")
+@role_required("admin")
+def user_action(uid, action):
+    u = g.db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+    if not u:
+        abort(404)
+    if action == "reset":
+        if uid == g.user["id"]:
+            return users_page("Change your own password from the menu at the top right.")
+        pw = auth.temp_password()
+        with tx(g.db):
+            auth.set_password(g.db, uid, pw, True)
+            g.db.execute("DELETE FROM login_guard WHERE key=?", ("u:" + u["username"].casefold(),))
+        log_event("Reset password", u["username"])
+        return users_page(shown=(u["username"], pw))
+    role, active = request.form.get("role", ""), request.form.get("active") == "1"
+    full = " ".join(request.form.get("full_name", "").split())
+    if role not in auth.ROLES or not 1 <= len(full) <= 80:
+        return users_page("Enter a name and choose a role.")
+    with tx(g.db):
+        others = g.db.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND active=1 AND id!=?", (uid,)).fetchone()[0]
+        if (role != "admin" or not active) and not others:
+            problem = "This is the only active admin. Make someone else an admin first."
+        elif uid == g.user["id"] and not active:
+            problem = "You cannot disable your own account."
+        else:
+            problem = None
+            g.db.execute("UPDATE users SET role=?, active=?, full_name=? WHERE id=?", (role, int(active), full, uid))
+            if not active:
+                auth.end_all_sessions(g.db, uid)
+            if full != u["full_name"]:
+                M().reindex_user(g.db, uid)
+    if problem:
+        log_event("User not changed", problem, "failed")
+        return users_page(problem)
+    parts = [f"{n}: {a} → {b}" for n, a, b in (("name", u["full_name"], full), ("role", u["role"], role),
+             ("status", "active" if u["active"] else "disabled", "active" if active else "disabled")) if a != b]
+    log_event("Changed user", f"{u['username']}: {', '.join(parts) or 'nothing changed'}")
+    flash(f"{full} saved.")
+    return redirect(url_for("main.users"))
+
+
+# ---------- fields ----------
+CUSTOM_TYPES = {"text": "Short text", "long": "Long text", "date": "Date", "choice": "List of choices"}
+MAX_CUSTOM = 40
+
+
+def field_form(ftype):
+    """(label, options, error)"""
+    label = " ".join(request.form.get("label", "").split())
+    options = list(dict.fromkeys(o.strip() for o in request.form.get("options", "").splitlines() if o.strip()))
+    if not 1 <= len(label) <= 60 or not excel.norm(label):
+        return label, options, "Give the field a name of up to 60 characters."
+    if ftype == "choice" and not (2 <= len(options) <= 50 and all(len(o) <= 100 for o in options)):
+        return label, options, "Write 2 to 50 choices, one on each line."
+    return label, options, None
+
+
+def label_taken(label, own_key=None):
+    mine = excel.norm(label)
+    names = {f["key"]: (f["label"], f.get("header")) for f in M().base}
+    names |= {k: (v, None) for k, v in M().labels.items()} | {"stage": ("Stage", "Sl No"), "testers": ("Assigned testers", None)}
+    return any(mine == excel.norm(n) for k, pair in names.items() if k != own_key for n in pair if n)
+
+
+@bp.route("/fields", methods=["GET", "POST"])
+@role_required("admin")
+def fields():
+    error = None
+    if request.method == "POST":
+        ftype = request.form.get("type", "")
+        label, options, error = field_form(ftype)
+        if ftype not in CUSTOM_TYPES:
+            error = "Choose what kind of field it is."
+        elif not error and label_taken(label):
+            error = f"There is already a field called {label}. If it was hidden, show it again instead."
+        elif not error and len(M().labels) >= MAX_CUSTOM:
+            error = f"The limit is {MAX_CUSTOM} extra fields."
+        if not error:
+            with tx(g.db):
+                g.db.execute("INSERT INTO custom_fields(label,type,options,tester_edit,calendar,created_at) VALUES(?,?,?,?,?,?)",
+                             (label, ftype, json.dumps(options if ftype == "choice" else [], ensure_ascii=False),
+                              int("tester_edit" in request.form), int(ftype == "date" and "calendar" in request.form), now()))
+            M().load_custom(g.db)
+            log_event("Added field", f"{label} ({CUSTOM_TYPES[ftype]})")
+            flash(f"{label} added. It is now on every project, as an optional field.")
+            return redirect(url_for("main.fields"))
+        log_event("Field not added", error, "failed")
+    return fields_page(error)
+
+
+def fields_page(error=None):
+    rows = [{**dict(r), "options": json.loads(r["options"])} for r in g.db.execute("SELECT * FROM custom_fields ORDER BY active DESC, id")]
+    return render_template("fields.html", rows=rows, types=CUSTOM_TYPES, error=error, form=request.form), 400 if error else 200
+
+
+@bp.post("/fields/<int:fid>/<any(save,hide,show):action>")
+@role_required("admin")
+def field_action(fid, action):
+    r = g.db.execute("SELECT * FROM custom_fields WHERE id=?", (fid,)).fetchone()
+    if not r:
+        abort(404)
+    key = f"custom_{fid}"
+    if action == "save":
+        label, options, error = field_form(r["type"])
+        if not error and label_taken(label, key):
+            error = f"There is already a field called {label}."
+        if error:
+            log_event("Field not changed", error, "failed")
+            return fields_page(error)
+        change = ("UPDATE custom_fields SET label=?, options=?, tester_edit=? WHERE id=?",
+                  (label, json.dumps(options if r["type"] == "choice" else [], ensure_ascii=False), int("tester_edit" in request.form), fid))
+    else:
+        label = r["label"]
+        change = ("UPDATE custom_fields SET active=? WHERE id=?", (int(action == "show"), fid))
+    with tx(g.db):
+        g.db.execute(*change)
+    M().load_custom(g.db)
+    if action != "save":
+        with tx(g.db):
+            M().reindex_field(g.db, key)
+    log_event({"save": "Changed field", "hide": "Hid field", "show": "Showed field again"}[action], label)
+    flash({"save": f"{label} saved.", "hide": f"{label} is hidden. What was filled in is kept.", "show": f"{label} is back."}[action])
+    return redirect(url_for("main.fields"))
+
+
+# ---------- system ----------
+@bp.get("/system")
+@role_required("admin")
+def system():
+    from .server import certificate_info
+    folder = current_app.config["FOLDER"]
+    files = sorted((folder / "backups").glob("tracker-*.db"), reverse=True)
+    return render_template("system.html", files=[(f.name, f.stat().st_size, f.stat().st_mtime) for f in files[:10]],
+                           folder=folder, last=meta(g.db, "last_backup"), problem=meta(g.db, "backup_problem"),
+                           cfg=current_app.config["CFG"], cert=certificate_info(folder), when=datetime.fromtimestamp,
+                           stats=g.db.execute("SELECT (SELECT COUNT(*) FROM projects) p,(SELECT COUNT(*) FROM users WHERE active=1) u,"
+                                              "(SELECT COUNT(*) FROM activity) a").fetchone())
+
+
+@bp.post("/system/backup")
+@role_required("admin")
+def backup_now():
+    path = backup.backup(current_app.config["FOLDER"], current_app.config["CFG"])
+    log_event("Backed up", path.name)
+    flash(f"Backup saved: {path.name}")
+    return redirect(url_for("main.system"))
+
+
+@bp.get("/certificate")
+def certificate():
+    """The public half only, so office computers can be told to trust it."""
+    path = Path(current_app.config["FOLDER"]) / "certificate.crt"
+    if not path.exists():
+        abort(404)
+    return send_file(path, mimetype="application/x-x509-ca-cert", as_attachment=True, download_name="audit-tracker.crt")
+
+
+@bp.get("/healthz")
+def healthz():
+    g.db.execute("SELECT 1").fetchone()
+    return {"ok": True}

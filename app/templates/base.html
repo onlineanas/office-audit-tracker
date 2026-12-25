@@ -1,0 +1,49 @@
+{% import '_macros.html' as m with context %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · Audit Tracker</title>
+<link rel="icon" href="{{ url_for('static', filename='icon.svg') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=VERSION) }}">
+<script src="{{ url_for('static', filename='app.js', v=VERSION) }}" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+{% if g.user and not g.user.must_change %}
+<header class="top">
+  <a class="brand" href="{{ url_for('main.projects') }}"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="22" height="22">Audit Tracker</a>
+  <nav aria-label="Main">
+    {% set here = request.endpoint or '' %}
+    {% macro nav(end, text, match) %}<a href="{{ url_for('main.' ~ end) }}"{% if here in match %} aria-current="page"{% endif %}>{{ text }}</a>{% endmacro %}
+    {{ nav('projects', 'Projects', ['main.projects', 'main.project', 'main.edit_project', 'main.new_project']) }}
+    {{ nav('calendar', 'Calendar', ['main.calendar']) }}
+    {% if is_manager() %}{{ nav('import_start', 'Import', ['main.import_start', 'main.import_check']) }}{% endif %}
+    {% if is_admin() %}
+    {{ nav('activity', 'Activity', ['main.activity']) }}
+    {{ nav('users', 'Users', ['main.users', 'main.user_action']) }}
+    {{ nav('fields', 'Fields', ['main.fields', 'main.field_action']) }}
+    {{ nav('system', 'System', ['main.system']) }}
+    {% endif %}
+  </nav>
+  <details class="menu me">
+    <summary>{{ g.user.full_name }}</summary>
+    <div>
+      <p>{{ g.user.username }}, {{ ROLES[g.user.role]|lower }}</p>
+      <a href="{{ url_for('main.password') }}">Change password</a>
+      <form method="post" action="{{ url_for('main.logout') }}">{{ m.token() }}<button>Sign out</button></form>
+    </div>
+  </details>
+</header>
+{% endif %}
+<main id="main" class="{% block width %}{% endblock %}">
+  <div role="status">
+  {% for kind, text in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ kind }}">{% if kind == 'note' %}Please check: {% endif %}{{ text }}</p>
+  {% endfor %}
+  </div>
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

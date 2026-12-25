@@ -1,0 +1,91 @@
+"""Settings. Everything the office can change lives in the data folder, so upgrades never touch it."""
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+APP_DIR = Path(__file__).resolve().parent
+VERSION = "1.0.0"
+
+DEFAULTS = {
+    "host": "0.0.0.0",              # listen on the whole office network
+    "port": 8443,
+    "https": True,
+    "http_redirect_port": 8080,     # sends http:// visitors to https://; 0 turns it off
+    "hostnames": [],                # extra names or IPs to put in the certificate
+    "session_idle_hours": 8,
+    "backup_time": "13:00",         # daily, in this computer's time
+    "backup_keep": 30,
+    "backup_second_folder": "",     # e.g. "E:\\TrackerBackups" or a network drive
+}
+
+FIELD_TYPES = {"text", "long", "date", "choice", "suggest", "versions"}
+CORE_FIELDS = {"project_name", "project_code", "client_name", "audit_type", "overall_status",
+               "audit_progress", "report_status", "po_number", "due_date"}
+
+
+class ConfigError(Exception):
+    pass
+
+
+def data_dir() -> Path:
+    path = Path(os.environ.get("AUDIT_TRACKER_DATA") or APP_DIR.parent / "data").resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} is not valid JSON: line {exc.lineno}, {exc.msg}") from exc
+
+
+def load_config(folder: Path) -> dict:
+    path = folder / "config.json"
+    if not path.exists():
+        path.write_text(json.dumps(DEFAULTS, indent=2), encoding="utf-8")
+    stored = _read_json(path)
+    unknown = set(stored) - set(DEFAULTS)
+    if unknown:
+        print(f"config.json: ignoring unknown settings {sorted(unknown)}", file=sys.stderr)
+    cfg = {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(cfg["backup_time"])):
+        raise ConfigError('config.json: backup_time must look like "13:00"')
+    for key, low, high in (("port", 1, 65535), ("http_redirect_port", 0, 65535),
+                           ("session_idle_hours", 1, 72), ("backup_keep", 1, 3650)):
+        if type(cfg[key]) is not int or not low <= cfg[key] <= high:
+            raise ConfigError(f"config.json: {key} must be a whole number from {low} to {high}")
+    names = os.environ.get("AUDIT_TRACKER_HOSTNAMES", "")
+    cfg["hostnames"] = list(cfg["hostnames"]) + [n.strip() for n in names.split(",") if n.strip()]
+    return cfg
+
+
+def load_fields(folder: Path):
+    """Return (stages, fields). A fields.json in the data folder wins over the built-in one."""
+    path = folder / "fields.json"
+    if not path.exists():
+        path = APP_DIR / "fields.json"
+    spec = _read_json(path)
+    stages, fields = spec.get("stages"), spec.get("fields")
+    if not stages or not fields:
+        raise ConfigError(f"{path}: 'stages' and 'fields' are both needed")
+    seen = set()
+    for f in fields:
+        key = f.get("key", "")
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,40}", key) or key in seen or key in ("stage", "testers"):
+            raise ConfigError(f"{path}: field key {key!r} is invalid, reserved or repeated")
+        seen.add(key)
+        if f.get("type") not in FIELD_TYPES or not f.get("label") or not f.get("group"):
+            raise ConfigError(f"{path}: field {key!r} needs a label, a group and a known type")
+        if f["type"] == "choice" and not f.get("options"):
+            raise ConfigError(f"{path}: choice field {key!r} needs options")
+    if CORE_FIELDS - seen:
+        raise ConfigError(f"{path}: these fields can be renamed but not removed: {sorted(CORE_FIELDS - seen)}")
+    return stages, fields
+
+
+def template_path(folder: Path) -> Path:
+    custom = folder / "export_template.xlsx"
+    return custom if custom.exists() else APP_DIR / "export_template.xlsx"

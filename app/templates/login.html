@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}Sign in{% endblock %}
+{% block width %}door{% endblock %}
+{% block body %}
+<img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="44" height="44">
+<h1>Audit Tracker</h1>
+<form method="post" class="stack">
+  {{ m.token() }}<input type="hidden" name="next" value="{{ next }}">
+  {% if error %}<p class="flash error" role="alert">{{ error }}</p>{% endif %}
+  <label>Username<input name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" required {% if not username %}autofocus{% endif %}></label>
+  <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="200" required {% if username %}autofocus{% endif %}></label>
+  <button class="main">Sign in</button>
+</form>
+<p class="quiet">Activity is recorded: your username, the pages you open, what you change, the time, IP address, browser, language and a device ID. Forgot your password? Ask your admin for a new one.</p>
+{% endblock %}

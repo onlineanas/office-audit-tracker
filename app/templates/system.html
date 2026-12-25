@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}System{% endblock %}
+{% block body %}
+<h1>System</h1>
+{% if problem %}<p class="flash error" role="alert">{{ problem }}</p>{% endif %}
+<section><h2>Backups</h2>
+  <p>Last backup: {{ last|local or 'none yet' }}. One is made at every start and daily at {{ cfg.backup_time }}. The newest {{ cfg.backup_keep }} are kept.</p>
+  {% if not cfg.backup_second_folder %}<p class="flash note">Backups are only on this computer. If its disk fails, they are lost too. Set backup_second_folder in config.json to another drive; the README shows how.</p>{% else %}<p>Second copy: {{ cfg.backup_second_folder }}</p>{% endif %}
+  <form method="post" action="{{ url_for('main.backup_now') }}">{{ m.token() }}<button class="main">Back up now</button></form>
+  {% if files %}<div class="scroll"><table class="list"><thead><tr><th scope="col">File</th><th scope="col">Made</th><th scope="col">Size</th></tr></thead><tbody>{% for n, size, t in files %}<tr><td>{{ n }}</td><td>{{ when(t).strftime('%d %b %Y, %H:%M') }}</td><td>{{ '%.1f'|format(size / 1048576) }} MB</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</section>
+<section><h2>Secure connection</h2>
+  {% if cert %}<p>The certificate works for {{ cert.names|join(', ') }} until {{ cert.until.strftime('%d %b %Y') }}.</p>
+  <p>Browsers warn about it until each computer is told to trust it. <a href="{{ url_for('main.certificate') }}">Download the certificate</a> and follow “Remove the browser warning” in the README.</p>
+  {% else %}<p class="flash note">HTTPS is off, so passwords cross the office network unprotected. Set https to true in config.json.</p>{% endif %}
+</section>
+<section><h2>This installation</h2>
+  <p>Version {{ VERSION }}. {{ stats.p }} projects, {{ stats.u }} active users, {{ stats.a }} activity records.</p><p>Data folder: <code>{{ folder }}</code></p></section>
+{% endblock %}

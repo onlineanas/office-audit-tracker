@@ -1,0 +1,93 @@
+{% extends 'base.html' %}
+{% block title %}Projects{% endblock %}
+{% block width %}full{% endblock %}
+{% macro th(key, text) %}
+{% set on = args.sort == key %}
+<th scope="col"{% if on %} aria-sort="{{ 'ascending' if args.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ link(sort=key, dir='desc' if on and args.dir == 'asc' else 'asc') }}">{{ text }}{% if on %}<span aria-hidden="true"> {{ '↑' if args.dir == 'asc' else '↓' }}</span>{% endif %}</a></th>
+{% endmacro %}
+{% block body %}
+<div class="head">
+  <h1>Projects</h1>
+  <form class="search" id="search" role="search" action="{{ url_for('main.projects') }}">
+    {% for k in ('view', 'stage', 'sort', 'dir', 'cols') %}{% if args.get(k) %}<input type="hidden" name="{{ k }}" value="{{ args[k] }}">{% endif %}{% endfor %}
+    <input type="search" name="q" value="{{ args.q }}" placeholder="Search name, client, code, tester, date…" aria-label="Search projects" maxlength="200">
+    <select name="tester" aria-label="Tester"><option value="">Any tester</option>{% for u in people %}<option value="{{ u.id }}"{% if args.tester == u.id|string %} selected{% endif %}>{{ u.full_name }}{{ '' if u.active else ' (disabled)' }}</option>{% endfor %}</select>
+    <button class="nojs">Search</button>
+  </form>
+  <div class="actions">
+    <details class="menu">
+      <summary class="button">Export</summary>
+      <div id="export-links">
+        <a href="{{ url_for('main.export') }}">Every project, office format</a>
+        <a data-filtered href="{{ link().replace('/projects', '/export', 1) }}">Only what is listed now</a>
+        <a href="{{ url_for('main.export', details=1) }}">Every project, plus a sheet with stage, testers and planning dates</a>
+      </div>
+    </details>
+    {% if is_manager() %}<a class="button main" href="{{ url_for('main.new_project') }}">Add project</a>{% endif %}
+  </div>
+</div>
+<div id="results">
+  <nav class="views" aria-label="Quick lists">
+    {% for key, text in views %}
+    <a href="{{ link(view=key, stage='') }}"{% if (args.view or '') == key %} aria-current="true"{% endif %}>{{ text }}{% if counts.get(key) %} <b class="{{ key }}">{{ counts[key] }}</b>{% endif %}</a>
+    {% endfor %}
+    {% if args.view == 'new' and total %}<form method="post" action="{{ url_for('main.all_seen') }}">{{ m.token() }}<button class="link">Mark all as seen</button></form>{% endif %}
+    <a class="cols" href="{{ link(cols='' if wide else 'all') }}">{{ 'Show main columns' if wide else 'Show all Excel columns' }}</a>
+  </nav>
+  <ol class="pipe" aria-label="Filter by stage">
+    {% for s, n in stages %}
+    <li><a href="{{ link(stage='' if args.stage == s else s) }}"{% if args.stage == s %} aria-current="true"{% endif %}><b>{{ n }}</b>{{ s }}</a></li>
+    {% endfor %}
+  </ol>
+  {% if rows %}
+  <div class="scroll" tabindex="0" role="region" aria-label="Project list">
+  <table class="list{{ ' wide' if wide }}">
+    <thead><tr>
+      {{ th('id', 'No.') }}
+      {{ th('project_name', 'Project') }}
+      {{ th('stage', 'Stage') }}
+      {% if wide %}
+      {% for f in sheet %}{{ th(f.key, f.label) }}{% endfor %}<th scope="col">Assigned testers</th>
+      {% else %}
+      {{ th('client_name', 'Client') }}{{ th('audit_type', 'Audit') }}<th scope="col">Testers</th>{{ th('due_date', 'Due') }}{{ th('overall_status', 'Overall') }}
+      {% endif %}
+      {{ th('updated', 'Last change') }}
+    </tr></thead>
+    <tbody>
+    {% for p in rows %}
+    {% set late = p.data.due_date and p.data.due_date < today().isoformat() and p.stage not in model.done %}
+    <tr{% if p.unread %} class="unread"{% endif %}>
+      <td class="num">{{ p.id }}</td>
+      <th scope="row"><a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a>{% if p.unread %} <span class="tag">New</span>{% endif %}
+        {% if not wide %}<small>{{ p.data.project_code }}</small>{% endif %}</th>
+      <td class="stage">{{ m.meter(p.stage) }}{{ p.stage }}</td>
+      {% if wide %}
+      {% for f in sheet %}<td class="{{ f.type }}">{{ model.show(f.key, p.data.get(f.key)) }}</td>{% endfor %}<td>{{ p.testers|join(', ') }}</td>
+      {% else %}
+      <td>{{ p.data.client_name }}</td>
+      <td>{{ p.data.audit_type }}</td>
+      <td>{{ p.testers|join(', ') or '–' }}</td>
+      <td class="date{{ ' late' if late }}">{{ p.data.due_date|day or '–' }}{% if late %}<small>Overdue</small>{% endif %}</td>
+      <td>{% if p.data.overall_status %}{{ m.status(p.data.overall_status) }}{% endif %}</td>
+      {% endif %}
+      <td class="when{{ ' recent' if p.updated_at >= recent }}" title="{{ p.updated_at|local }}">{{ p.updated_at|ago }}<small>{{ p.updated_name }}</small></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="foot">
+    <p>{{ (page - 1) * per_page + 1 }} to {{ (page - 1) * per_page + rows|length }} of {{ total }}</p>
+    {% if pages > 1 %}<nav aria-label="Pages">{% if page > 1 %}<a class="button" href="{{ link(page=page-1) }}">Previous</a>{% endif %}{% if page < pages %}<a class="button" href="{{ link(page=page+1) }}">Next</a>{% endif %}</nav>{% endif %}
+    <p class="legend"><span class="swatch"></span>Changed by someone else since you last opened it <span class="dot"></span>Changed in the last 48 hours</p>
+  </div>
+  {% elif any_projects %}
+  <div class="empty"><h2>No projects match</h2><p>Try fewer words, or <a href="{{ url_for('main.projects') }}">show all projects</a>.</p></div>
+  {% else %}
+  <div class="empty"><h2>No projects yet</h2>
+    {% if is_manager() %}<p>Bring in your Excel tracker, or add the first project by hand.</p><p><a class="button main" href="{{ url_for('main.import_start') }}">Import from Excel</a> <a class="button" href="{{ url_for('main.new_project') }}">Add project</a></p>
+    {% else %}<p>Projects appear here once a manager adds them.</p>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

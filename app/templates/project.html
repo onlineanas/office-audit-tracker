@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block title %}{{ p.data.project_name }}{% endblock %}
+{% block body %}
+<p class="crumb"><a href="{{ url_for('main.projects') }}">Projects</a></p>
+<div class="head">
+  <div><h1>{{ p.data.project_name|breakable }}</h1><p class="quiet">{{ [p.data.project_code, p.data.client_name]|select|join(', ') }}</p></div>
+  <div class="actions">
+    {% if is_admin() %}<form method="post" action="{{ url_for('main.archive', pid=p.id, action='restore' if p.archived else 'archive') }}">{{ m.token() }}<button>{{ 'Restore' if p.archived else 'Archive' }}</button></form>{% endif %}
+    {% if allowed %}<a class="button main" href="{{ url_for('main.edit_project', pid=p.id) }}">{{ 'Edit' if is_manager() else 'Update status' }}</a>{% endif %}
+  </div>
+</div>
+{% if p.archived %}<p class="flash note">This project is archived. Only admins can see it.</p>{% endif %}
+{% for n in notes %}<p class="flash note">Please check: {{ n }}</p>{% endfor %}
+{% set at = model.stages.index(p.stage) if p.stage in model.stages else -1 %}
+<form method="post" action="{{ url_for('main.set_stage', pid=p.id) }}">{{ m.token() }}
+<ol class="pipe steps{{ ' fresh' if 'stage' in fresh }}" aria-label="Stage">
+  {% for s in model.stages %}
+  <li class="{{ 'past' if loop.index0 < at else 'now' if loop.index0 == at }}">
+    <button name="stage" value="{{ s }}"{% if loop.index0 == at %} aria-current="step"{% endif %}{% if 'stage' not in allowed or loop.index0 == at %} disabled{% endif %}{% if 'stage' in allowed %} title="Move to {{ s }}"{% endif %}>{{ s }}</button></li>
+  {% endfor %}
+</ol>
+</form>
+<div class="split">
+  <div>
+    {% for group, fields in model.groups().items() %}
+    {% set filled = fields|selectattr('key', 'in', p.data)|list %}
+    {% if filled %}
+    <section><h2>{{ group }}</h2>
+      <dl>{% for f in filled %}<div class="{{ f.type }}{{ ' fresh' if f.key in fresh }}"><dt>{{ f.label }}</dt><dd>{{ model.show(f.key, p.data[f.key]) }}</dd></div>{% endfor %}</dl>
+    </section>
+    {% endif %}
+    {% endfor %}
+    {% set blank = model.fields|rejectattr('key', 'in', p.data)|map(attribute='label')|list %}
+    {% if blank %}<p class="quiet">Not filled in yet: {{ blank|join(', ') }}.</p>{% endif %}
+  </div>
+  <aside>
+    <section{% if 'testers' in fresh %} class="fresh"{% endif %}><h2>Assigned testers</h2>
+      <p>{{ p.testers or 'Nobody yet' }}{% if not p.testers and is_manager() %}. <a href="{{ url_for('main.edit_project', pid=p.id) }}#testers">Assign someone</a>{% endif %}</p></section>
+    <section><h2>History</h2>
+      <ol class="history">
+      {% for h in history %}
+        <li{% if h.unread %} class="unread"{% endif %}>
+          <p><b>{{ h.user_name }}</b> {{ {'added': 'added this project', 'imported': 'imported this project from Excel', 'archived': 'archived this project', 'restored': 'restored this project'}.get(h.action, 'changed') }}
+            {% if h.unread %}<span class="tag">New</span>{% endif %}<time datetime="{{ h.at }}">{{ h.at|local }}</time></p>
+          {% if h['items'] %}<ul>{% for c in h['items'] %}<li>{{ model.label(c.field) }}: {% if c.old %}<del>{{ model.show(c.field, c.old) }}</del> {% endif %}<ins>{{ model.show(c.field, c.new) or 'cleared' }}</ins></li>{% endfor %}</ul>{% endif %}
+          {% if h.first %}<details><summary>First values</summary><ul>{% for k, v in h.first %}<li>{{ model.label(k) }}: {{ model.show(k, v) }}</li>{% endfor %}</ul></details>{% endif %}
+        </li>
+      {% endfor %}
+      </ol>
+    </section>
+  </aside>
+</div>
+{% endblock %}

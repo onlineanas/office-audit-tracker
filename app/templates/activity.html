@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}Activity{% endblock %}
+{% block width %}full{% endblock %}
+{% block body %}
+<div class="head"><h1>Activity</h1><div class="actions"><a class="button" href="{{ url_for('main.activity_export', **args) }}">Export</a></div></div>
+<p>Last 24 hours: {{ c.signins }} sign-ins, <a href="{{ url_for('main.activity', show='failed', q='Sign-in') }}">{{ c.fails }} failed sign-ins</a>, <a href="{{ url_for('main.activity', show='blocked') }}">{{ c.blocked }} blocked</a>, <a href="{{ url_for('main.activity', show='error') }}">{{ c.errors }} errors</a>.</p>
+<form class="filters">
+  <label>Show<select name="show">{% for k, t in (('', 'Changes and security'), ('all', 'Everything, with page views'), ('failed', 'Failed'), ('blocked', 'Blocked'), ('error', 'Errors')) %}<option value="{{ k }}"{% if (args.show or '') == k %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+  <label>User<select name="user"><option value="">Anyone</option>{% for n in names %}<option{% if args.user == n %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+  <label>From<input type="date" name="from" value="{{ args['from'] }}"></label>
+  <label>To<input type="date" name="to" value="{{ args.to }}"></label>
+  <label>Contains<input type="search" name="q" value="{{ args.q }}" placeholder="IP, project, device…"></label>
+  <button>Show</button>
+</form>
+{% if rows %}
+<div class="scroll" tabindex="0" role="region" aria-label="Activity list"><table class="list log">
+  <thead><tr><th scope="col">Time</th><th scope="col">User</th><th scope="col">What happened</th><th scope="col">Result</th><th scope="col">IP address</th><th scope="col">Browser</th><th scope="col">Language</th><th scope="col">Device ID</th><th scope="col">Page</th></tr></thead>
+  <tbody>{% for r in rows %}<tr>
+    <td class="when">{{ r.at|local }}</td><td>{{ r.user_name or 'Not signed in' }}</td><td>{{ r.event }}<small>{{ r.detail }}</small></td>
+    <td><span class="pill {{ r.outcome }}">{{ r.outcome }}</span></td><td>{{ r.ip }}</td><td title="{{ r.user_agent }}">{{ r.browser }}</td><td>{{ (r.language or '').split(',')[0] }}</td>
+    <td><a href="{{ url_for('main.activity', show='all', q=r.device_id) }}" title="{{ r.device_id }}">{{ (r.device_id or '')[:8] }}</a></td><td class="path">{{ r.method }} {{ r.path }} <small>{{ r.status }}</small></td></tr>{% endfor %}</tbody>
+</table></div>
+<div class="foot"><p>Page {{ page }}</p><nav aria-label="Pages">{% if page > 1 %}<a class="button" href="{{ link(page=page-1) }}">Newer</a>{% endif %}{% if more %}<a class="button" href="{{ link(page=page+1) }}">Older</a>{% endif %}</nav></div>
+{% else %}<div class="empty"><h2>Nothing found</h2><p>Try a wider date range or <a href="{{ url_for('main.activity', show='all') }}">show everything</a>.</p></div>{% endif %}
+{% endblock %}

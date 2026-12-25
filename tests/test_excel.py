@@ -1,0 +1,190 @@
+"""FR7 export and FR8 import, using made-up rows in the office's own template."""
+import io
+import zipfile
+from copy import copy
+from datetime import datetime
+
+import openpyxl
+from conftest import text
+
+from app.config import APP_DIR
+from app.excel import find_header, norm
+
+TEMPLATE = APP_DIR / "export_template.xlsx"
+ROW = {"date month": datetime(2026, 8, 12), "po number tender": "PO/1/2026", "ambak audit number": "AUD001", "mirox project code": "X-1",
+       "mirox project name": "ACME/WEB/HOME", "client name": "Acme Example Ltd", "auditee": "Acme Example Ltd",
+       "type of audit": "WEB", "audit progress": "Audit Started", "auditor name version wise": "Version 5 - Asha\nVersion 6- Asha",
+       "auditing period": "Version 5  - 14-07-2026 to 21-07-2026\nVersion 6 - 21-09-2026 to- 24-10-2026", "overall status": "Ongoing",
+       "ambak platform status": "Not Included"}
+
+
+def look(c):
+    return [repr(x) for x in (c.font, c.fill, c.border, c.alignment, c.number_format)]
+
+
+def office_file(*rows, header=None):
+    wb = openpyxl.load_workbook(TEMPLATE)
+    ws = wb.active
+    heads = {norm(c.value): c.column for c in ws[3]}
+    for r, row in enumerate(rows, 4):
+        for k, v in row.items():
+            ws.cell(r, heads[norm(k)] if norm(k) in heads else heads[k]).value = v
+    if header:
+        ws.cell(3, 23).value = header
+        ws.cell(4, 23).value = "extra"
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def upload(b, content, name="tracker.xlsx"):
+    return b.post("/import", {"file": (io.BytesIO(content), name)}, content_type="multipart/form-data")
+
+
+def export(b, query=""):
+    r = b.get("/export" + query)
+    assert r.status_code == 200
+    return openpyxl.load_workbook(io.BytesIO(r.data), rich_text=False)
+
+
+def test_template_holds_no_office_data():
+    ws = openpyxl.load_workbook(TEMPLATE).active
+    assert all(c.value is None for row in ws.iter_rows(min_row=4) for c in row)
+    assert sum(c.value is not None for c in ws[3]) == 22
+    with zipfile.ZipFile(TEMPLATE) as z:
+        assert b"lastModifiedBy" not in z.read("docProps/core.xml")
+
+
+def test_import_then_export_gives_the_same_sheet(browser):
+    m = browser("mona")
+    r = upload(m, office_file(ROW, {**ROW, "ambak audit number": "AUD002", "overall status": "Completed"}))
+    assert r.status_code == 302
+    page = text(m.get(r.location))
+    assert "<b>2</b> ready" in page and "Testing" in page and "Closed" in page
+    m.post(r.location)
+    ws, tpl = export(m).worksheets[0], openpyxl.load_workbook(TEMPLATE).worksheets[0]
+    assert ws.title == tpl.title and ws.freeze_panes == tpl.freeze_panes and ws.sheet_view.zoomScale == tpl.sheet_view.zoomScale
+    for col, dim in tpl.column_dimensions.items():
+        assert ws.column_dimensions[col].width == dim.width
+    for a, b in zip(ws[3], tpl[3], strict=True):
+        assert a.value == b.value and look(a) == look(b)
+    assert ws.row_dimensions[3].height == tpl.row_dimensions[3].height
+    heads = {norm(c.value): c.column for c in ws[3]}
+    for r in (4, 5):
+        for c in range(1, 23):
+            a, b = ws.cell(r, c), tpl.cell(4, c)
+            assert look(a) == look(b)
+        assert ws.cell(r, 1).value == r - 3
+        assert ws.row_dimensions[r].height >= tpl.row_dimensions[4].height
+        for k, v in ROW.items():
+            if k not in ("ambak audit number", "overall status"):
+                assert ws.cell(r, heads[k]).value == v, k
+
+
+def test_second_import_skips_what_is_already_there(browser, con):
+    m, f = browser("mona"), office_file(ROW, {"mirox project name": "NO NUMBER", "client name": "C"})
+    for expected in (2, 2):
+        r = upload(m, f)
+        m.post(r.location)
+        assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == expected
+    assert "Same as project" in text(m.get(upload(m, f).location))
+
+
+def test_bad_rows_are_reported_and_good_ones_added(browser, con):
+    m = browser("mona")
+    bad = [{**ROW, "ambak audit number": "A2", "client name": None}, {**ROW, "ambak audit number": "A3", "date month": "31-02-2026"},
+           {**ROW, "ambak audit number": "A4", "overall status": "Perhaps"}, {**ROW}]
+    r = upload(m, office_file(ROW, *bad))
+    page = text(m.get(r.location))
+    for t in ("Client name: This is needed", "31-02-2026” is not a date", "Perhaps” is not one of", "Same as row 4", "<b>1</b> ready"):
+        assert t in page
+    assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0      # nothing before confirming
+    token = m.token()
+    assert m.post(r.location, token=token).status_code == 302
+    assert m.post(r.location, token=token).status_code == 404       # a double click does not import twice
+    assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 1
+
+
+def test_paste_with_and_without_headings(browser, con):
+    m = browser("mona")
+    heads = [str(c.value) for c in openpyxl.load_workbook(TEMPLATE).active[3]]
+    cells = ["1", "12-08-2026", "PO", "AUD9", "X-9", "ACME/PASTE", "Acme", "Acme", "Kochi", "", "WEB", "", "", "Audit Started",
+             '"Version 1 - A\nVersion 2 - B"', "", "", "Ongoing", "", "", "", ""]
+    r = m.post("/import", {"cells": "\t".join(cells)})
+    m.post(r.location)
+    assert "Version 1 - A\\nVersion 2 - B" in con.execute("SELECT data FROM projects").fetchone()[0]
+    quoted = ['"' + h.replace('"', '""') + '"' for h in heads]
+    r = m.post("/import", {"cells": "\t".join(quoted[4:7]) + "\r\nX-10\tACME/SECOND\tAcme\r\n"})
+    m.post(r.location)
+    assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 2
+    for junk in ("just words", "a\tb\nc\td", ""):
+        assert m.post("/import", {"cells": junk}).status_code == 400
+
+
+def test_damaged_or_wrong_files_are_refused(browser):
+    m = browser("mona")
+    empty = io.BytesIO()
+    openpyxl.Workbook().save(empty)
+    bomb = io.BytesIO()
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("xl/workbook.xml", b"0" * (200 * 1024 * 1024))
+    for content, name in ((b"not a zip", "a.xlsx"), (b"", "a.xlsx"), (b"x", "a.xls"), (b"x", "a.exe"), (empty.getvalue(), "a.xlsx"),
+                          (bomb.getvalue(), "a.xlsx"), (office_file(ROW)[:3000], "a.xlsx")):
+        assert upload(m, content, name).status_code == 400
+
+
+def test_xml_entity_attack_is_refused(browser):
+    src, out = zipfile.ZipFile(io.BytesIO(office_file(ROW))), io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        for i in src.infolist():
+            data = src.read(i)
+            if i.filename == "xl/workbook.xml":
+                body = data.split(b"?>", 1)[-1]
+                data = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a SYSTEM "file:///etc/passwd">]>' + body
+            z.writestr(i.filename, data)
+    assert upload(browser("mona"), out.getvalue()).status_code == 400
+
+
+def test_formulas_stay_text(browser, add):
+    evil = '=HYPERLINK("http://evil.example","click")'
+    add(project_name=evil, remarks="+1+1", client_name="@SUM(1)", auditee_name="-2+3")
+    for q in ("", "?details=1"):
+        wb = export(browser("vik"), q)
+        for ws in wb.worksheets:
+            for row in ws.iter_rows():
+                for c in row:
+                    assert c.data_type != "f"
+        assert any(c.value == evil and c.quotePrefix for c in wb.worksheets[0][4])
+
+
+def test_export_follows_the_filter_and_adds_details(browser, add, uid):
+    add(project_name="ONE", stage="Testing", testers=[uid["tara"]], due_date="2026-05-06")
+    add(project_name="TWO")
+    v = browser("vik")
+    names = [r[5].value for r in export(v, "?q=one").worksheets[0].iter_rows(min_row=4, max_row=5)]
+    assert names == ["ONE", None]
+    ws = export(v, "?details=1")["App details"]
+    assert [c.value for c in ws[2]][:5] == [1, None, "ONE", "Testing", "Tara Test"] and datetime(2026, 5, 6) in [c.value for c in ws[2]]
+
+
+def test_added_fields_export_after_the_office_columns_and_import_back(browser, add, con):
+    browser("boss").post("/fields", {"label": "Invoice", "type": "text"})
+    add(project_name="ONE", custom_1="INV-1")
+    r = browser("mona").get("/export")
+    ws = openpyxl.load_workbook(io.BytesIO(r.data)).worksheets[0]
+    assert ws.cell(3, 22).value == "Remarks" and ws.cell(3, 23).value == "Invoice" and ws.cell(4, 23).value == "INV-1"
+    assert copy(ws.cell(3, 23).fill) == copy(ws.cell(3, 22).fill)
+    m = browser("mona")
+    page = text(m.get(upload(m, r.data).location))
+    assert "Same as project" in page and "left out" not in page.split("<form")[1]
+
+
+def test_unknown_columns_are_pointed_out(browser):
+    m = browser("mona")
+    assert "Billing code" in text(m.get(upload(m, office_file(ROW, header="Billing code")).location))
+
+
+def test_all_office_columns_are_recognised(app):
+    ws = openpyxl.load_workbook(TEMPLATE).active
+    _, cols, unknown = find_header([[c.value for c in r] for r in ws.iter_rows(max_row=5)], app.config["MODEL"])
+    assert len(cols) == 21 and not unknown      # all 22 except Sl No, which is numbered on export

@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block title %}Calendar{% endblock %}
+{% block width %}full{% endblock %}
+{% block body %}
+<div class="head">
+  <h1>{{ first.strftime('%B %Y') }}</h1>
+  <div class="actions">
+    {% set k = {'mine': 1} if mine else {} %}
+    <a class="button" href="{{ url_for('main.calendar', month=prev, **k) }}">Previous</a>
+    <a class="button" href="{{ url_for('main.calendar', **k) }}">Today</a>
+    <a class="button" href="{{ url_for('main.calendar', month=next, **k) }}">Next</a>
+  </div>
+</div>
+{% if g.user.role != 'viewer' %}
+<nav class="views" aria-label="Whose projects"><a href="{{ url_for('main.calendar', month=first.strftime('%Y-%m')) }}"{% if not mine %} aria-current="true"{% endif %}>All projects</a><a href="{{ url_for('main.calendar', month=first.strftime('%Y-%m'), mine=1) }}"{% if mine %} aria-current="true"{% endif %}>Assigned to me</a></nav>
+{% endif %}
+<table class="cal">
+  <thead><tr>{% for d in ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun') %}<th scope="col">{{ d }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for w in weeks %}<tr>
+    {% for d in w %}{% set list = days.get(d.isoformat(), []) %}
+    <td class="{{ 'out' if d.month != first.month }}{{ ' today' if d == today() }}{{ ' none' if not list }}">
+      <time datetime="{{ d }}"><span>{{ d.strftime('%a') }} </span>{{ d.day }}<span> {{ d.strftime('%b') }}</span></time>
+      {% macro ev(e) %}<a class="ev {{ 'late' if e.late else e.kind }}" href="{{ url_for('main.project', pid=e.project_id) }}" title="{{ e.name }}, {{ e.client }}"><b>{{ e.label[:1]|upper ~ e.label[1:] }}</b>{{ e.name }}</a>{% endmacro %}
+      {% for e in list[:4] %}{{ ev(e) }}{% endfor %}
+      {% if list|length > 4 %}<details><summary>{{ list|length - 4 }} more</summary>{% for e in list[4:] %}{{ ev(e) }}{% endfor %}</details>{% endif %}
+    </td>{% endfor %}
+  </tr>{% endfor %}
+  </tbody>
+</table>
+{% if not days %}<p class="quiet">Nothing is dated this month. Dates come from each project's planning dates, auditing period and report dates.</p>{% endif %}
+{% endblock %}

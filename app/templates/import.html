@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}Import{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block body %}
+<h1>Import from Excel</h1>
+<p>Nothing is saved until you have checked the rows on the next page.</p>
+{% if error %}<p class="flash error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="record">
+  {{ m.token() }}
+  <fieldset><legend>Choose your tracker file</legend>
+    <div class="field wide"><label for="file">Excel file (.xlsx, up to 10 MB)</label><input type="file" id="file" name="file" accept=".xlsx,.xlsm"></div>
+  </fieldset>
+  <fieldset><legend>Or paste cells</legend>
+    <div class="field wide"><label for="cells">Copy rows in Excel, click here and press Ctrl+V</label>
+      <textarea id="cells" name="cells" rows="7" wrap="off" spellcheck="false"></textarea>
+      <small>Include the heading row if you copied only some of the columns.</small></div>
+  </fieldset>
+  <div class="savebar"><button class="main">Check rows</button></div>
+</form>
+{% endblock %}

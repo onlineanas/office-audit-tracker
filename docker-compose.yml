@@ -1,0 +1,19 @@
+services:
+  tracker:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+      - "8080:8080"
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+      # This computer's name and IP, so its certificate matches. Set them in a file called .env
+      AUDIT_TRACKER_HOSTNAMES: ${AUDIT_TRACKER_HOSTNAMES:-}
+    volumes:
+      - tracker-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  tracker-data:

@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}Check import{% endblock %}
+{% block body %}
+<p class="crumb"><a href="{{ url_for('main.import_start') }}">Import</a></p>
+<h1>Check before importing</h1>
+<p>From {{ data.source }}: <b>{{ counts.ok }}</b> ready, <b>{{ counts.duplicate }}</b> already in the tracker, <b>{{ counts.bad }}</b> with problems.</p>
+{% if data.unknown %}<p class="flash note">These columns are not in the tracker and will be left out: {{ data.unknown|join(', ') }}. {% if is_admin() %}To keep one, <a href="{{ url_for('main.fields') }}">add it as a field</a> with the same name and check the file again.{% else %}An admin can add them as fields.{% endif %}</p>{% endif %}
+{% if counts.bad %}<p>Fix rows with problems in Excel and import the file again. Rows that are already in are skipped.</p>{% endif %}
+<form method="post" class="savebar">{{ m.token() }}
+  {% if counts.ok %}<button class="main">Import {{ counts.ok }} project{{ 's' if counts.ok != 1 }}</button>{% endif %}<a href="{{ url_for('main.import_start') }}">Cancel</a></form>
+<div class="scroll" tabindex="0" role="region" aria-label="Rows">
+<table class="list">
+  <thead><tr><th scope="col">Row</th><th scope="col">Result</th><th scope="col">Project</th><th scope="col">Client</th><th scope="col">Date & month</th><th scope="col">Starting stage</th><th scope="col">Notes</th></tr></thead>
+  <tbody>{% for r in rows %}<tr class="{{ r.status }}">
+    <td class="num">{{ r.row }}</td><td>{{ {'ok': 'Ready', 'bad': 'Problem', 'duplicate': 'Skipped'}[r.status] }}</td>
+    <td>{{ r['values'].project_name }}</td><td>{{ r['values'].client_name }}</td><td>{{ r['values'].entry_date|day }}</td><td>{{ r.stage }}</td>
+    <td>{% for e in r.errors %}<div class="{{ 'err' if r.status == 'bad' }}">{{ e }}</div>{% endfor %}{% for n in r.notes %}<div>{{ n }}</div>{% endfor %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% if total > rows|length %}<p class="quiet">The first {{ rows|length }} of {{ total }} rows are shown, problems first.</p>{% endif %}
+<p class="quiet">Dates are read day first. The starting stage is worked out from overall status, report dates, audit progress and PO number, and you can change it later.</p>
+{% endblock %}

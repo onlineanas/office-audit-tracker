@@ -1,0 +1,256 @@
+"""Section 7 of the requirements, and common web attacks."""
+import re
+import sqlite3
+import time
+
+import pytest
+from conftest import BASE, PW, text
+
+from app import auth
+
+ADMIN = ["/activity", "/activity/export", "/users", "/fields", "/system"]
+STAFF = ["/import", "/projects/new"]
+ALL = ["/projects", "/calendar", "/export", "/projects/1", "/password"]
+POSTS = {"/projects/new": "manager", "/import": "manager", "/import/abc": "manager", "/projects/1/archive": "admin", "/projects/1/restore": "admin",
+         "/users": "admin", "/users/1/save": "admin", "/users/1/reset": "admin", "/fields": "admin", "/fields/1/save": "admin",
+         "/fields/1/hide": "admin", "/system/backup": "admin"}
+
+
+# ---------- access ----------
+def test_nothing_opens_without_signing_in(browser, add, con):
+    add()
+    b = browser()
+    for url in ALL + STAFF + ADMIN:
+        r = b.get(url)
+        assert r.status_code == 302 and "/login" in r.location, url
+    token = b.token("/login")
+    for url in [*POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/seen", "/logout"]:
+        assert "/login" in b.post(url, token=token).location, url
+    assert con.execute("SELECT COUNT(*) FROM activity WHERE outcome='blocked' AND event='Sign-in needed'").fetchone()[0] >= 20
+
+
+def test_every_route_is_covered_by_a_check(app):
+    """A new page must be listed here, so nobody forgets its permission test."""
+    known = {re.sub(r"\d+|abc", "#", u) for u in [*ALL, *STAFF, *ADMIN, *POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/seen",
+             "/logout", "/", "/login", "/certificate", "/healthz"]}
+    rules = {re.sub(r"<any\((.+?)\):\w+>", lambda m: m[1].split(",")[0], r.rule) for r in app.url_map.iter_rules() if r.endpoint != "static"}
+    assert {re.sub(r"<.+?>", "#", r) for r in rules} <= known
+
+
+@pytest.mark.parametrize("name", ["mona", "tara", "vik"])
+def test_roles_are_enforced_on_the_server(browser, add, name):
+    add()
+    b = browser(name)
+    for url in ADMIN + ([] if name == "mona" else STAFF):
+        assert b.get(url).status_code == 403, url
+    token = b.token()
+    for url, need in POSTS.items():
+        if need == "admin" or name != "mona":
+            assert b.post(url, {"username": "x", "role": "admin"}, token=token).status_code == 403, url
+
+
+def test_role_change_applies_at_once(browser, uid):
+    m = browser("mona")
+    assert m.get("/projects/new").status_code == 200
+    browser("boss").post(f"/users/{uid['mona']}/save", {"full_name": "Mona Test", "role": "viewer", "active": "1"})
+    assert m.get("/projects/new").status_code == 403
+
+
+def test_someone_elses_import_cannot_be_opened(browser):
+    r = browser("mona").post("/import", {"cells": "Mirox Project Name\tClient Name\tRemarks\nA\tB\tC"})
+    assert browser("mona").get(r.location).status_code == 200
+    assert browser("boss").get(r.location).status_code == 404
+
+
+# ---------- password guessing ----------
+def test_five_wrong_passwords_lock_for_five_minutes(browser, monkeypatch, con):
+    b = browser()
+    for _ in range(5):
+        assert b.login("vik", "wrong-password").status_code == 401
+    assert b.login("vik", PW).status_code == 429
+    assert browser(ip="10.0.0.99").login("vik", PW).status_code == 429
+    assert browser("mona")
+    real = time.time
+    monkeypatch.setattr(auth.time, "time", lambda: real() + 299)
+    assert b.login("vik", PW).status_code == 429
+    monkeypatch.setattr(auth.time, "time", lambda: real() + 302)
+    assert b.login("vik", PW).status_code == 302
+    events = [r[0] for r in con.execute("SELECT event FROM activity WHERE user_name='vik' ORDER BY id")]
+    assert events.count("Sign-in failed") == 5 and "Sign-in blocked" in events and events[-1] == "Signed in"
+
+
+def test_unknown_names_answer_the_same_and_lock_too(browser):
+    a, b = browser(), browser(ip="10.0.0.7")
+    ra, rb = a.login("nobody.here", "wrong-password"), b.login("vik", "wrong-password")
+
+    def strip(r):
+        return re.sub(r'value="[^"]*"', "", text(r))
+    assert ra.status_code == rb.status_code and strip(ra) == strip(rb)
+    for _ in range(4):
+        a.login("nobody.here", "x")
+    assert a.login("nobody.here", "x").status_code == 429
+
+
+def test_one_address_cannot_try_many_names(browser):
+    b = browser(ip="10.0.0.66")
+    codes = [b.login(f"user{i}", "x").status_code for i in range(31)]
+    assert codes[-1] == 429 and browser("mona")
+
+
+def test_passwords_are_hashed_and_never_logged(browser, con, folder):
+    b = browser()
+    b.login("vik", "Typed-Secret-1")
+    b.login("Typed-Secret-1", "x")          # password typed in the username box
+    b.get("/login?password=Typed-Secret-1")
+    b = browser("vik")
+    b.get("/projects?password=Typed-Secret-1&token=Typed-Secret-1")
+    b.post("/password", {"old": PW, "new": "Typed-Secret-1", "again": "Typed-Secret-1"})
+    assert all(r[0].startswith("scrypt:") for r in con.execute("SELECT password_hash FROM users"))
+    dump = "\n".join(con.iterdump()) + "".join(p.read_text() for p in (folder / "logs").iterdir())
+    assert "Typed-Secret-1" not in dump and PW not in dump
+
+
+# ---------- injection ----------
+SQLI = ["' OR '1'='1", "'; DROP TABLE projects;--", "\" OR 1=1 --", "%' UNION SELECT password_hash FROM users--", "\\", "\x00"]
+
+
+def test_sql_injection(browser, add, con):
+    add()
+    b, a = browser("boss"), browser()
+    for s in SQLI:
+        assert a.login(s, s).status_code in (401, 429)
+        for k in ("q", "sort", "dir", "stage", "tester", "view"):
+            r = b.get("/projects", query_string={k: s})
+            assert r.status_code == 200 and "scrypt" not in text(r)
+        assert "ACME" not in text(b.get("/projects", query_string={"q": "zzz" + s}))
+        for k in ("q", "user", "from", "to", "show", "page"):
+            assert b.get("/activity", query_string={k: s}).status_code == 200
+        pid = add(project_name="N" + s, remarks=s)
+        assert b.get(f"/projects/{pid}").status_code == 200
+    assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == len(SQLI) + 1
+
+
+def test_script_injection_is_escaped_everywhere(browser, add, uid):
+    x = '"><script>alert(1)</script><img src=x onerror=alert(1)>'
+    boss = browser("boss")
+    boss.post("/users", {"username": "evil", "full_name": x, "role": "tester"})
+    boss.post("/fields", {"label": x, "type": "text"})
+    pid = add(project_name=x, client_name=x, remarks=x, due_date="2026-03-01", custom_1=x)
+    m = browser("mona")
+    r = m.post("/import", {"cells": f"Mirox Project Name\tClient Name\t{x.replace(chr(34), '')}\n{x.replace(chr(34), '')}\tB\tC"})
+    pages = [f"/projects?q={x}", "/projects?cols=all", f"/projects/{pid}", f"/projects/{pid}/edit", "/calendar?month=2026-03",
+             "/users", "/fields", f"/activity?show=all&q={x}", f"/login?next={x}", f"/{x}"]
+    boss.get("/projects", query_string={"q": x})
+    for url in pages:
+        assert "<script>alert" not in text(boss.get(url)) and "<img src=x" not in text(boss.get(url)), url
+    assert "<script>alert" not in text(m.get(r.location))
+
+
+# ---------- forged requests ----------
+def test_posts_need_the_form_token(browser, add, con):
+    add()
+    b = browser("boss")
+    for token in (None, "0" * 64, "é", browser("mona").token()):
+        for url in ("/projects/1/stage", "/users", "/system/backup", "/logout"):
+            assert b.post(url, {"stage": "Closed"}, token=token).status_code == 400
+    assert con.execute("SELECT stage FROM projects").fetchone()[0] == "Proposal"
+    assert browser().post("/login", {"username": "boss", "password": PW}, token=None).status_code == 400
+    assert con.execute("SELECT COUNT(*) FROM activity WHERE event='Form refused' AND outcome='blocked'").fetchone()[0] == 17
+
+
+def test_get_never_changes_projects(browser, add):
+    add()
+    for url in ("/projects/1/stage", "/projects/1/archive", "/logout", "/system/backup", "/users/1/reset"):
+        assert browser("boss").get(url).status_code == 405
+
+
+# ---------- sessions ----------
+def cookie(b):
+    return b.c.get_cookie("__Host-session").value
+
+
+def replay(app, value):
+    c = app.test_client()
+    c.set_cookie("__Host-session", value, secure=True, path="/")
+    return c.get("/projects", base_url=BASE).status_code
+
+
+def test_old_cookies_stop_working(app, browser, uid):
+    b = browser("vik")
+    old = cookie(b)
+    assert replay(app, old) == 200
+    b.post("/logout")
+    assert replay(app, old) == 302
+    b, other = browser("vik"), browser("vik")
+    old = cookie(b)
+    b.post("/password", {"old": PW, "new": "another-good-1", "again": "another-good-1"})
+    assert replay(app, old) == 302 and replay(app, cookie(other)) == 302 and replay(app, cookie(b)) == 200
+    browser("boss").post(f"/users/{uid['vik']}/save", {"full_name": "V", "role": "viewer", "active": "0"})
+    assert replay(app, cookie(b)) == 302
+
+
+def test_sessions_expire(app, browser, monkeypatch):
+    b = browser("vik")
+    real = time.time
+    monkeypatch.setattr(auth.time, "time", lambda: real() + 8 * 3600 + 5)
+    assert b.get("/projects").status_code == 302
+
+
+def test_cookies_and_headers_are_strict(browser, con):
+    b = browser()
+    r = b.login("vik")
+    c = next(h for h in r.headers.getlist("Set-Cookie") if h.startswith("__Host-session"))
+    assert "Secure" in c and "HttpOnly" in c and "SameSite=Lax" in c
+    raw = c.split("=", 1)[1].split(";")[0]
+    assert raw not in "\n".join(con.iterdump())         # only a digest is stored
+    h = b.get("/projects").headers
+    assert "script-src 'self'" in h["Content-Security-Policy"] and "unsafe" not in h["Content-Security-Policy"]
+    assert h["X-Frame-Options"] == "DENY" and h["X-Content-Type-Options"] == "nosniff" and h["Cache-Control"] == "no-store"
+
+
+def test_sign_in_does_not_redirect_elsewhere(browser):
+    for bad in ("https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)", "/\t/evil.example"):
+        b = browser()
+        assert b.post("/login", {"username": "vik", "password": PW, "next": bad}, page="/login").location == "/"
+    b = browser()
+    assert b.post("/login", {"username": "vik", "password": PW, "next": "/projects/3?x=1"}, page="/login").location == "/projects/3?x=1"
+
+
+def test_files_outside_static_cannot_be_read(browser):
+    for url in ("/static/../config.py", "/static/..%2f..%2fdata/tracker.db", "/static/%2e%2e/fields.json", "/tracker.db", "/certificate.key"):
+        assert browser("boss").get(url).status_code == 404
+
+
+def test_oversized_requests_are_refused(browser):
+    b = browser("mona")
+    assert b.post("/import", {"cells": "a" * (13 * 1024 * 1024)}).status_code == 413
+
+
+# ---------- logs ----------
+def test_logs_cannot_be_edited(browser, add, con):
+    add()
+    for table in ("activity", "changes"):
+        for sql in (f"DELETE FROM {table}", f"UPDATE {table} SET at='x'",
+                    f"INSERT OR REPLACE INTO {table} SELECT * FROM {table} LIMIT 1"):
+            with pytest.raises(sqlite3.Error, match="append-only"):
+                con.execute(sql)
+    with pytest.raises(sqlite3.Error, match="never deleted"):
+        con.execute("DELETE FROM projects")
+
+
+def test_activity_shows_who_from_where_and_with_what(browser, con):
+    b = browser("vik", ip="192.168.1.44")
+    b.get("/users")
+    b.get("/projects?q=water")
+    r = con.execute("SELECT * FROM activity WHERE path='/users'").fetchone()
+    assert (r["user_name"], r["ip"], r["browser"], r["outcome"], r["status"]) == ("vik", "192.168.1.44", "Chrome 143 on Windows", "blocked", 403)
+    assert r["language"].startswith("en-IN") and re.fullmatch("[0-9a-f]{32}", r["device_id"]) and r["at"].endswith("Z")
+    page = text(browser("boss").get("/activity?user=vik"))
+    assert "192.168.1.44" in page and "Not allowed" in page and "water" not in page
+    assert "water" in text(browser("boss").get("/activity?user=vik&show=all"))
+    assert browser("boss").get("/activity/export").status_code == 200
+
+
+def test_forwarded_header_cannot_fake_the_address(app, con):
+    app.test_client().get("/login", base_url=BASE, headers={"X-Forwarded-For": "6.6.6.6"})
+    assert con.execute("SELECT ip FROM activity ORDER BY id DESC").fetchone()[0] == "127.0.0.1"

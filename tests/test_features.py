@@ -1,0 +1,331 @@
+"""FR1 to FR11, plus fields added in the app and error handling."""
+import json
+import re
+from datetime import date, timedelta
+
+import pytest
+from conftest import PW, text
+
+from app import create_app, dates
+from app.config import ConfigError
+
+
+# ---------- FR1 users ----------
+def test_first_start_makes_one_time_admin_password(folder, browser, app):
+    info = (folder / "FIRST-LOGIN.txt").read_text()
+    pw = re.search("Password: (.+)", info)[1]
+    b = browser()
+    assert b.login("admin", pw).status_code == 302
+    assert b.get("/projects").location == "/password"
+    assert b.post("/password", {"old": pw, "new": "my-own-secret-9", "again": "my-own-secret-9"}).status_code == 302
+    assert b.get("/projects").status_code == 200
+    assert not (folder / "FIRST-LOGIN.txt").exists()
+
+
+def test_admin_adds_resets_and_disables_a_user(browser, con):
+    boss = browser("boss")
+    page = text(boss.post("/users", {"username": "new.person", "full_name": "New Person", "role": "tester"}))
+    pw = re.search(r"<code>(.+?)</code>", page)[1]
+    n = browser()
+    assert n.login("new.person", pw).status_code == 302
+    assert n.get("/projects").location == "/password"
+    uid = con.execute("SELECT id FROM users WHERE username='new.person'").fetchone()[0]
+    page = text(boss.post(f"/users/{uid}/reset"))
+    pw2 = re.search(r"<code>(.+?)</code>", page)[1]
+    assert n.get("/password").location.startswith("/login")
+    assert browser().login("new.person", pw).status_code == 401
+    b2 = browser()
+    assert b2.login("new.person", pw2).status_code == 302
+    boss.post(f"/users/{uid}/save", {"full_name": "New Person", "role": "tester", "active": "0"})
+    assert b2.get("/password").location.startswith("/login")
+    assert browser().login("new.person", pw2).status_code == 401
+
+
+def test_user_form_refuses_bad_input(browser, uid):
+    boss = browser("boss")
+    for data in ({"username": "a b", "full_name": "X", "role": "tester"}, {"username": "okname", "full_name": "", "role": "tester"},
+                 {"username": "okname", "full_name": "X", "role": "root"}, {"username": "MONA", "full_name": "X", "role": "tester"}):
+        assert boss.post("/users", data).status_code == 400
+
+
+def test_last_admin_cannot_be_lost(browser, uid):
+    boss = browser("boss")
+    boss.post(f"/users/{uid['admin']}/save", {"full_name": "Administrator", "role": "admin", "active": "0"})
+    assert boss.post(f"/users/{uid['boss']}/save", {"full_name": "B", "role": "viewer", "active": "1"}).status_code == 400
+    assert boss.post(f"/users/{uid['boss']}/save", {"full_name": "B", "role": "admin", "active": "0"}).status_code == 400
+
+
+# ---------- FR2 projects ----------
+def test_add_and_edit(browser, add):
+    pid = add(project_code="T-1", entry_date="2026-08-12", remarks="line one\r\nline two")
+    page = text(browser("mona").get(f"/projects/{pid}"))
+    assert "12 Aug 2026" in page and "line one\nline two" in page
+    m = browser("mona")
+    assert m.post(f"/projects/{pid}/edit", {"version": "1", "project_code": "T-2"}).status_code == 302
+    page = text(m.get(f"/projects/{pid}"))
+    assert "<del>T-1</del>" in page and "<ins>T-2</ins>" in page and "Acme Example Ltd" in page
+
+
+@pytest.mark.parametrize("bad,msg", [
+    ({"project_name": ""}, "This is needed"), ({"client_name": "   "}, "This is needed"),
+    ({"entry_date": "31-02-2026"}, "is not a date"), ({"due_date": "soon"}, "is not a date"),
+    ({"overall_status": "Maybe"}, "is not one of"), ({"stage": "Flying"}, "Choose a stage"),
+    ({"project_name": "x" * 301}, "Too long"), ({"testers": "9999"}, "no longer available")])
+def test_invalid_values_are_refused_and_typing_is_kept(browser, con, bad, msg):
+    r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal", "remarks": "keep me", **bad})
+    assert r.status_code == 400 and msg in text(r) and "keep me" in text(r)
+    assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+
+
+def test_audit_number_is_unique(browser, add):
+    pid = add(ambak_audit_number="AUD1")
+    r = browser("mona").post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal", "ambak_audit_number": "aud1"})
+    assert r.status_code == 400 and f"Project {pid} already has this number" in text(r)
+    assert browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "ambak_audit_number": "AUD1", "remarks": "x"}).status_code == 302
+
+
+def test_two_people_editing_different_fields_both_win(browser, add):
+    pid = add(remarks="old", po_number="1")
+    m, b = browser("mona"), browser("boss")
+    assert m.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "new", "po_number": "1"}).status_code == 302
+    assert b.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "old", "po_number": "2"}).status_code == 302
+    page = text(m.get(f"/projects/{pid}"))
+    assert "<dd>new</dd>" in page and "<dd>2</dd>" in page
+
+
+def test_two_people_editing_the_same_field_are_told(browser, add, con):
+    pid = add(remarks="old")
+    browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "remarks": "mona's"})
+    b = browser("boss")
+    r = b.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "boss's"})
+    assert r.status_code == 409 and "mona&#39;s" in text(r) and "boss&#39;s" in text(r)
+    assert "mona's" in con.execute("SELECT data FROM projects").fetchone()[0]
+    v = re.search(r'name="version" value="(\d+)"', text(r))[1]
+    assert b.post(f"/projects/{pid}/edit", {"version": v, "remarks": "boss's"}).status_code == 302
+
+
+# ---------- FR3 search ----------
+def test_search_finds_only_matches(browser, add, uid):
+    add(project_name="ALPHA/WEB", project_code="C-100", entry_date="2026-08-12")
+    add(project_name="BETA/API", testers=[uid["tara"]], stage="Testing", remarks="100% done_now")
+    v = browser("vik")
+
+    def found(q):
+        page = text(v.get("/projects?" + q))
+        return ["ALPHA" in page, "BETA" in page]
+    assert found("q=alpha") == [True, False]
+    assert found("q=tara") == [False, True]
+    assert found("q=12-08-2026") == [True, False]
+    assert found("q=testing+beta") == [False, True]
+    assert found("q=100%25") == [False, True]      # % and _ are ordinary characters
+    assert found("q=done_") == [False, True]
+    assert found("q=nothinglikethis") == [False, False]
+    assert found("stage=Testing") == [False, True]
+    assert found(f"tester={uid['tara']}") == [False, True]
+    assert found("") == [True, True]
+
+
+def test_every_sort_and_odd_parameters_work(browser, add, app):
+    add()
+    v = browser("vik")
+    for key in ["id", "stage", "updated", "nonsense", *[f["key"] for f in app.config["MODEL"].fields]]:
+        for d in ("asc", "desc", "x"):
+            assert v.get(f"/projects?sort={key}&dir={d}").status_code == 200
+    for q in ("page=0", "page=-4", "page=abc", "page=99999999999999999999", "tester=abc", "tester=99999999999999999999999", "stage=zz", "view=zz", "cols=all"):
+        assert v.get("/projects?" + q).status_code == 200
+
+
+# ---------- FR4 history ----------
+def test_history_names_who_added_and_changed(browser, add, con):
+    pid = add(remarks="a")
+    browser("boss").post(f"/projects/{pid}/edit", {"version": "1", "remarks": "b"})
+    rows = [dict(r) for r in con.execute("SELECT * FROM changes WHERE project_id=? ORDER BY id", (pid,))]
+    assert (rows[0]["user_name"], rows[0]["action"]) == ("Mona Test", "added")
+    assert (rows[1]["user_name"], rows[1]["field"], rows[1]["old"], rows[1]["new"]) == ("Boss Test", "remarks", "a", "b")
+    assert rows[1]["at"]
+
+
+def test_saving_without_changes_leaves_no_history(browser, add, con):
+    pid = add(remarks="a")
+    browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "remarks": "a"})
+    assert con.execute("SELECT COUNT(*) FROM changes").fetchone()[0] == 1
+
+
+# ---------- FR5 and FR10 highlights ----------
+def test_unseen_changes_are_highlighted_per_user(browser, add):
+    v, m = browser("vik"), browser("mona")
+    pid = add(remarks="a")
+    assert 'class="unread"' in text(v.get("/projects")) and 'class="unread"' not in text(m.get("/projects"))
+    v.get(f"/projects/{pid}")
+    assert 'class="unread"' not in text(v.get("/projects"))
+    m.post(f"/projects/{pid}/edit", {"version": "1", "remarks": "b"})
+    assert "ACME" in text(v.get("/projects?view=new"))
+    page = text(v.get(f"/projects/{pid}"))
+    assert 'class="long fresh"' in page and "New</span>" in page
+    assert "ACME" not in text(v.get("/projects?view=new"))
+    m.post(f"/projects/{pid}/edit", {"version": "2", "remarks": "c"})
+    v.post("/projects/seen")
+    assert 'class="unread"' not in text(v.get("/projects"))
+
+
+def test_recent_changes_are_marked(browser, add):
+    add()
+    assert 'class="when recent"' in text(browser("vik").get("/projects"))
+
+
+# ---------- FR6 calendar ----------
+def test_calendar_puts_dates_on_the_right_day(browser, add):
+    pid = add(work_order_date="2026-03-05", due_date="2026-03-20", auditing_period="Version 2 - 10-03-2026 to- 12-03-2026",
+              report_status="Version 2 - 15-03-2026")
+    page = text(browser("vik").get("/calendar?month=2026-03"))
+    for day, label in (("05", "Work order"), ("20", "Due"), ("10", "V2 audit starts"), ("12", "V2 audit ends"), ("15", "V2 report")):
+        cell = page.split(f'datetime="2026-03-{day}"')[1].split("</td>")[0]
+        assert label in cell and f"/projects/{pid}" in cell
+    assert "ACME" not in text(browser("vik").get("/calendar?month=2026-05"))
+    for bad in ("2026-13", "0000-00", "9999-12", "x"):
+        assert browser("vik").get(f"/calendar?month={bad}").status_code == 200
+
+
+def test_dates_are_day_first():
+    p = dates.parse_date
+    assert p("12-08-2026") == p("12/08/26") == p("2026-08-12") == p("12 Aug 2026") == p("2026-08-12 00:00:00") == date(2026, 8, 12)
+    assert p("31-02-2026") is p("13-13-2026") is p("hello") is p("") is None
+    events, problems = dates.version_events("Version 1 - 18-11-2026", "report")
+    assert events == [("2026-11-18", "v1 report")] and not problems
+    assert dates.version_events("V1 - 20-01-2026 to 10-01-2026\nv2 - 31-02-2026", "period")[1] == \
+        ["line 1 ends before it starts", "line 2 has a date that does not exist"]
+
+
+# ---------- roles and workflow ----------
+def test_tester_updates_only_own_projects_and_fields(browser, add, uid):
+    mine, other = add(testers=[uid["tara"]]), add(testers=[uid["theo"]])
+    t = browser("tara")
+    assert t.post(f"/projects/{mine}/edit", {"version": "1", "report_status": "Version 1 - 01-02-2026", "remarks": "ok"}).status_code == 302
+    assert t.post(f"/projects/{mine}/stage", {"stage": "Report"}).status_code == 302
+    assert t.post(f"/projects/{mine}/edit", {"version": "3", "client_name": "Hacked"}).status_code == 403
+    assert t.post(f"/projects/{mine}/edit", {"version": "3", "testers": str(uid["tara"])}).status_code == 403
+    assert t.get(f"/projects/{other}").status_code == 200
+    assert t.get(f"/projects/{other}/edit").status_code == 403
+    assert t.post(f"/projects/{other}/edit", {"version": "1", "remarks": "x"}).status_code == 403
+    assert t.post(f"/projects/{other}/stage", {"stage": "Closed"}).status_code == 403
+
+
+def test_disabled_tester_stays_on_the_project_when_it_is_edited(browser, add, uid, con):
+    pid = add(testers=[uid["tara"]])
+    browser("boss").post(f"/users/{uid['tara']}/save", {"full_name": "Tara Test", "role": "tester", "active": "0"})
+    browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "testers_shown": "1", "remarks": "x"})
+    assert con.execute("SELECT user_id FROM project_testers").fetchone()[0] == uid["tara"]
+
+
+def test_overdue_and_due_soon_lists(browser, add):
+    add(project_name="LATE", due_date=(date.today() - timedelta(days=1)).isoformat())
+    add(project_name="SOON", due_date=(date.today() + timedelta(days=3)).isoformat())
+    add(project_name="DONE", due_date=(date.today() - timedelta(days=1)).isoformat(), stage="Closed")
+    v = browser("vik")
+    page = text(v.get("/projects?view=overdue"))
+    assert "LATE" in page and "SOON" not in page and "DONE" not in page
+    assert "SOON" in text(v.get("/projects?view=week"))
+
+
+# ---------- FR11 archive ----------
+def test_archive_is_admin_only_and_keeps_history(browser, add, con):
+    pid = add()
+    assert browser("mona").post(f"/projects/{pid}/archive").status_code == 403
+    boss, v = browser("boss"), browser("vik")
+    assert boss.post(f"/projects/{pid}/archive").status_code == 302
+    assert "ACME" not in text(v.get("/projects")) and v.get(f"/projects/{pid}").status_code == 404
+    assert v.get("/projects?view=archived").status_code == 403 and v.get("/export?view=archived").status_code == 403
+    assert "ACME" in text(boss.get("/projects?view=archived"))
+    assert boss.get(f"/projects/{pid}/edit").status_code == 403
+    assert boss.post(f"/projects/{pid}/restore").status_code == 302
+    assert "ACME" in text(v.get("/projects"))
+    assert [r[0] for r in con.execute("SELECT action FROM changes ORDER BY id")] == ["added", "archived", "restored"]
+
+
+# ---------- fields added in the app ----------
+def test_admin_adds_optional_fields(browser, add, uid):
+    boss = browser("boss")
+    pid = add(testers=[uid["tara"]])
+    assert boss.post("/fields", {"label": "Invoice number", "type": "text"}).status_code == 302
+    assert boss.post("/fields", {"label": "Kick-off", "type": "date", "calendar": "1"}).status_code == 302
+    assert boss.post("/fields", {"label": "Priority", "type": "choice", "options": "High\nLow", "tester_edit": "1"}).status_code == 302
+    m = browser("mona")
+    assert m.post(f"/projects/{pid}/edit", {"version": "1", "custom_1": "INV-77", "custom_2": "2026-03-09", "custom_3": "high"}).status_code == 302
+    assert "ACME" in text(m.get("/projects?q=inv-77"))
+    assert "Kick-off" in text(m.get("/calendar?month=2026-03"))
+    assert browser("tara").post(f"/projects/{pid}/edit", {"version": "2", "custom_3": "Low"}).status_code == 302
+    assert browser("tara").post(f"/projects/{pid}/edit", {"version": "3", "custom_1": "x"}).status_code == 403
+    assert m.post(f"/projects/{pid}/edit", {"version": "3", "custom_3": "Medium"}).status_code == 400
+    add(project_name="NO EXTRA NEEDED")         # still optional
+
+    # hide, then show again: nothing is lost
+    boss.post("/fields/1/hide")
+    boss.post("/fields/2/hide")
+    assert "INV-77" not in text(m.get(f"/projects/{pid}")).split("History")[0]
+    assert "Invoice number" in text(m.get(f"/projects/{pid}")).split("History")[1]
+    assert "Kick-off" not in text(m.get("/calendar?month=2026-03"))
+    assert m.post(f"/projects/{pid}/edit", {"version": "3", "remarks": "while hidden"}).status_code == 302
+    boss.post("/fields/1/show")
+    boss.post("/fields/2/show")
+    assert "INV-77" in text(m.get(f"/projects/{pid}")).split("History")[0]
+    assert "Kick-off" in text(m.get("/calendar?month=2026-03"))
+
+    # a choice that is no longer offered may stay on old projects
+    boss.post("/fields/3/save", {"label": "Urgency", "options": "Now\nLater"})
+    assert m.post(f"/projects/{pid}/edit", {"version": "4", "custom_3": "Low", "remarks": "z"}).status_code == 302
+    assert m.post(f"/projects/{pid}/edit", {"version": "5", "custom_3": "High"}).status_code == 400
+
+
+def test_field_rules(browser):
+    boss = browser("boss")
+    for bad in ({"label": "Remarks", "type": "text"}, {"label": "stage", "type": "text"}, {"label": "Mirox Project Name", "type": "text"},
+                {"label": "", "type": "text"}, {"label": "***", "type": "text"}, {"label": "X", "type": "evil"},
+                {"label": "X", "type": "choice", "options": "only one"}):
+        assert boss.post("/fields", bad).status_code == 400
+    assert browser("mona").get("/fields").status_code == 403
+    assert browser("mona").post("/fields", {"label": "X", "type": "text"}).status_code == 403
+
+
+def test_added_fields_survive_a_restart(browser, folder):
+    browser("boss").post("/fields", {"label": "Invoice", "type": "text"})
+    assert "custom_1" in create_app(folder).config["MODEL"].by_key
+
+
+# ---------- errors ----------
+def test_error_pages_are_friendly(browser, add):
+    b = browser("boss")
+    assert b.get("/projects/999").status_code == 404 and b.get("/nope").status_code == 404
+    assert b.get("/projects/99999999999999999999999").status_code in (404, 500)
+    assert b.post("/projects/1/stage", {"stage": "X"}).status_code == 404
+    pid = add()
+    assert b.post(f"/projects/{pid}/stage", {"stage": "X"}).status_code == 400
+    assert b.post(f"/projects/{pid}/edit", {"remarks": "no version"}).status_code == 400
+
+
+def test_a_crash_shows_a_reference_and_saves_nothing(browser, app, monkeypatch, con):
+    m = browser("mona")
+
+    def boom(*a, **k):
+        raise RuntimeError("secret internals")
+    monkeypatch.setattr(app.config["MODEL"], "_index", boom)
+    r = m.post("/projects/new", {"project_name": "P", "client_name": "C", "stage": "Proposal"})
+    assert r.status_code == 500 and "reference" in text(r) and "secret internals" not in text(r)
+    assert con.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+    assert con.execute("SELECT outcome FROM activity ORDER BY id DESC LIMIT 1").fetchone()[0] == "error"
+
+
+@pytest.mark.parametrize("name,content", [("config.json", "{bad"), ("config.json", '{"port": "x"}'), ("config.json", '{"backup_time": "25:99"}'),
+                                          ("fields.json", '{"stages": []}'), ("fields.json", json.dumps({"stages": ["A"], "fields": [
+                                              {"key": "x') OR 1", "label": "x", "group": "g", "type": "text"}]}))])
+def test_broken_settings_are_explained(tmp_path, name, content):
+    (tmp_path / name).write_text(content)
+    with pytest.raises(ConfigError, match=name):
+        create_app(tmp_path)
+
+
+def test_password_rules(browser):
+    v = browser("vik")
+    for new in ("short", "password123", "vik-vik-vik-1", "aaaaaaaaaaaa", PW):
+        assert v.post("/password", {"old": PW, "new": new, "again": new}).status_code == 400
+    assert v.post("/password", {"old": PW, "new": "good-long-pass", "again": "different-pass"}).status_code == 400
+    assert v.post("/password", {"old": "wrong", "new": "good-long-pass", "again": "good-long-pass"}).status_code == 400
