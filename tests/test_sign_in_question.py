@@ -25,6 +25,7 @@ def test_asked_only_after_two_wrong_tries(browser, con):
     assert not b.sum(b.get("/login"))
     wrong(b, "vik")
     page = b.get("/login")
+    assert "Asked after wrong passwords" in text(page)
     assert b.sum(page) and send(b, "vik", **b.sum(page)).status_code == 302
     assert not browser(ip="10.0.0.9").sum(browser(ip="10.0.0.9").get("/login"))
 
@@ -100,6 +101,7 @@ def test_always_and_off(browser, app):
     save = {"password_min": "8", "sign_in_question": "always"}
     assert "Saved" in text(boss.post("/users/sign-in-rules", save, follow=True))
     b = browser()
+    assert "Asked at every sign-in" in text(b.get("/login"))
     assert b.sum(b.get("/login")) and "Answer the question" in text(send(b, "vik")) and b.login("vik").status_code == 302
     assert boss.post("/users/sign-in-rules", {**save, "sign_in_question": "maybe"}).status_code == 400
     boss.post("/users/sign-in-rules", {**save, "sign_in_question": "off"})

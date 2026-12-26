@@ -1085,6 +1085,22 @@ def test_a_project_on_hold_or_revoked(browser, add, con):
     assert "Revoked" in " ".join(text(v.get("/notifications?show=projects")).split())
 
 
+def test_resuming_gives_back_the_status_from_before(browser, add, con):
+    pid = add(project_name="ACME/Portal", ambak_audit_number="AUD1")
+    m, r = browser("mona"), browser("rita")
+    m.post(f"/projects/{pid}/cert", {"version": "1", "do": "finish"})
+    assert in_list(r, "ready")
+    for do in ("hold", "revoke"):
+        m.post(f"/projects/{pid}/status", {"do": do, "reason": "Client asked"})
+    r.post(f"/projects/{pid}/cert", {"version": str(con.execute("SELECT version FROM projects").fetchone()[0])})
+    assert not in_list(r, "ready") and not in_list(r, "to_update")
+    m.post(f"/projects/{pid}/status", {"do": "resume"})
+    assert json.loads(con.execute("SELECT data FROM projects").fetchone()[0])["overall_status"] == "Completed"
+    assert in_list(r, "to_update")          # the portal still says revoked
+    r.post(f"/projects/{pid}/cert", {"version": str(con.execute("SELECT version FROM projects").fetchone()[0])})
+    assert in_list(r, "ready")
+
+
 def test_a_project_stopped_before_it_was_registered(browser, add, con):
     pid = add(auditing_period=f"Version 1 - {date.today():%d-%m-%Y}")
     m, r = browser("mona"), browser("rita")

@@ -15,7 +15,7 @@
   {% for e in entries %}
   <li class="{{ 'unread' if e.unread }}">
     <div>
-      <p>{% if e.unread %}<span class="tag">New</span> {% endif %}<span class="pill {{ e.kind }}{{ ' ' ~ e.outcome if e.outcome in ('failed', 'blocked', 'error') }}">{{ names[e.kind] }}</span> <time datetime="{{ e.at }}">{{ e.at|local }}</time></p>
+      <p>{% if e.unread %}<span class="tag">New</span> {% endif %}<span class="pill{{ ' ' ~ e.outcome if e.outcome in ('failed', 'blocked', 'error') }}">{{ names[e.kind] }}</span> <time datetime="{{ e.at }}">{{ e.at|local }}</time></p>
       {% if e.src == 'c' %}
       <p><b>{{ e.who }}</b> {{ m.did(e.action) }}{% if e.action == 'changed' %} <a href="{{ url_for('main.project', pid=e.project_id) }}">{{ e.title|breakable }}</a>{% else %}: <a href="{{ url_for('main.project', pid=e.project_id) }}">{{ e.title|breakable }}</a>{% endif %}</p>
       {% if e.action == 'changed' %}<ul>{% for c in e['items'][:4] %}<li>{{ model.label(c.field) }}: {% if c.old %}<del>{{ model.show(c.field, c.old)|truncate(120) }}</del> {% endif %}<ins>{{ model.show(c.field, c.new)|truncate(120) or 'cleared' }}</ins></li>{% endfor %}{% if e['items']|length > 4 %}<li>and {{ e['items']|length - 4 }} more</li>{% endif %}</ul>{% endif %}

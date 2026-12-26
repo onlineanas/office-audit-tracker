@@ -568,7 +568,7 @@ def next_in_line(pid):
 def set_status(pid):
     """Put a project on hold, revoke it when the client drops it, or resume it. The reason is added to the remarks."""
     p, do = get_project(pid), request.form.get("do")
-    to = {"hold": "On Hold", "revoke": "Revoked", "resume": "Ongoing"}.get(do)
+    to = {"hold": "On Hold", "revoke": "Revoked", "resume": status_before_stop(pid)}.get(do)
     was = p["data"].get("overall_status")
     back = redirect(url_for("main.project", pid=pid))
     reason = " ".join(clean_text(request.form.get("reason", "")).split())
@@ -597,6 +597,12 @@ def set_status(pid):
     log_event({"hold": "Put project on hold", "revoke": "Revoked project", "resume": "Resumed project"}[do], f"#{pid}: {reason}")
     flash({"hold": "The project is on hold.", "revoke": "The project is revoked. It stays in the list and in the Excel sheet.", "resume": "The project is running again."}[do])
     return back
+
+
+def status_before_stop(pid):
+    """The overall status before the project was put on hold or revoked, so that one that was ready to close is so again."""
+    was = [r[0] for r in g.db.execute("SELECT old FROM changes WHERE project_id=? AND field='overall_status' ORDER BY id DESC", (pid,))]
+    return next((s for s in was if s and s not in STOPPED), "Ongoing")
 
 
 def stopped(p, history):

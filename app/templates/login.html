@@ -11,7 +11,7 @@
   <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="200" required {% if username %}autofocus{% endif %}></label>
   {% if question %}<input type="hidden" name="question" value="{{ question[0] }}">
   <label>{{ question[1] }}<input name="answer" inputmode="numeric" autocomplete="off" maxlength="3" required aria-describedby="why"></label>
-  <p class="quiet" id="why">Asked after wrong passwords, to stop programs that guess. Write the number.</p>{% endif %}
+  <p class="quiet" id="why">{{ 'Asked at every sign-in' if config.CFG.sign_in_question == 'always' else 'Asked after wrong passwords' }}, to stop programs that guess. Write the number.</p>{% endif %}
   <button class="main">Sign in</button>
   <a class="button" href="{{ url_for('main.guide') }}">How to use the tracker</a>
 </form>

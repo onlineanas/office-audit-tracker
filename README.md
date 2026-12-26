@@ -176,7 +176,7 @@ Date boxes follow the browser's language. If they show month first, set the brow
 4. **Pending update to CERT** lists projects changed since the last update, with the old and new values, who changed them and when. **Correct** opens that detail for editing and returns to the review. Update CERT, then choose **Mark as updated at CERT**. A change made after you opened the page stays marked.
 5. **All fixed, ready to close** tells the auditor that a project is finished.
 6. **Close project**: confirm the final scope and enter the certificate number. A later re-verification opens the project again.
-7. **Hold or revoke**: when the client pauses or drops a project, choose which and write the reason. Overall Status becomes `On Hold` or `Revoked`, and the reason with its date is added to Remarks. The auditor is asked to update CERT if the project is registered. **Resume project** continues it.
+7. **Hold or revoke**: when the client pauses or drops a project, choose which and write the reason. Overall Status becomes `On Hold` or `Revoked`, and the reason with its date is added to Remarks. The auditor is asked to update CERT if the project is registered. **Resume project** continues it with the status it had before.
 
 Several representatives or auditors share one cell of the office sheet. The tracker writes them like this and reads them back:
 
