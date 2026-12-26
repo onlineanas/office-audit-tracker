@@ -106,7 +106,15 @@ def add(app, browser, con):
             assert not errors
             with db.tx(con):
                 return model.add(con, who, values, stage, testers)
+        rule, model.no_past_dates = model.no_past_dates, "never"        # tests need older projects too
         r = mona.post("/projects/new", {"stage": "Proposal", "testers_shown": "1", "testers": [str(t) for t in testers], "audit_progress": "Audit Started", **data})
+        model.no_past_dates = rule
         assert r.status_code == 302, text(r)
         return int(r.location.rsplit("/", 1)[1])
     return go
+
+
+@pytest.fixture
+def old_dates(app):
+    """For tests that type fixed dates of the past."""
+    app.config["MODEL"].no_past_dates = "never"

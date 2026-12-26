@@ -33,6 +33,7 @@
     <div>
       <p>Signed in as {{ g.user.username }}</p>
       {% if is_manager() %}<a href="{{ url_for('main.import_start') }}">Import from Excel</a>{% endif %}
+      <a href="{{ url_for('main.guide') }}">How to use</a>
       <a href="{{ url_for('main.password') }}">Change password</a>
       <form method="post" action="{{ url_for('main.logout') }}">{{ m.token() }}<button>Sign out</button></form>
     </div>

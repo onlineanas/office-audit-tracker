@@ -15,7 +15,7 @@ permissions:
 jobs:
   attack:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -39,8 +39,12 @@ jobs:
           case "$ONLY" in *[!a-z]*) exit 1;; esac
           [ -z "$ONLY" ] || EXTRA="-config globalexcludeurl.url_list.url(2).regex=^(?!.*/$ONLY).*$ -config globalexcludeurl.url_list.url(2).enabled=true"
           for i in 1 2 3 4; do docker pull -q ghcr.io/zaproxy/zaproxy:stable && break; sleep 20; done
+          scan() {
           docker run --rm --network host -v /tmp/zap:/zap/wrk ghcr.io/zaproxy/zaproxy:stable zap-full-scan.py -t http://localhost:8443/${ONLY:-projects} -m 5 -T 25 -I \
             -J zap.json -w zap.md -z "-config replacer.full_list(0).description=a -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Cookie -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=$(cat /tmp/zap/cookie) -config globalexcludeurl.url_list.url(0).regex=^.*/(logout|password).*$ -config globalexcludeurl.url_list.url(0).enabled=true -config globalexcludeurl.url_list.url(1).regex=^.*/projects/(1[0-9]|[2-9]).*$ -config globalexcludeurl.url_list.url(1).enabled=true -config scanner.maxRuleDurationInMins=2 -config scanner.maxScanDurationInMins=30 -config scanner.threadPerHost=8 $EXTRA" || true
+          }
+          scan
+          [ -s /tmp/zap/zap.json ] || scan      # ZAP itself sometimes stops without a report
           test -s /tmp/zap/zap.json
       - name: Result
         run: |

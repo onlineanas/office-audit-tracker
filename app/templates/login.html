@@ -10,6 +10,7 @@
   <label>Username<input name="username" value="{{ username }}" autocomplete="username" autocapitalize="none" required {% if not username %}autofocus{% endif %}></label>
   <label>Password<input name="password" type="password" autocomplete="current-password" maxlength="200" required {% if username %}autofocus{% endif %}></label>
   <button class="main">Sign in</button>
+  <a class="button" href="{{ url_for('main.guide') }}">How to use the tracker</a>
 </form>
 <p class="quiet">Activity is recorded: your username, the pages you open, what you change, the time, IP address, browser, language and a device ID. Forgot your password? Ask your admin for a new one.</p>
 {% endblock %}

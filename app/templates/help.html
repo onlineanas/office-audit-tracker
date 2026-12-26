@@ -1,0 +1,87 @@
+{# Anyone can open this page without signing in: no client data, passwords or details of the server.
+   Read it through for every release, correct what changed, then raise the number. A test compares it with the app's version.
+   Checked for version 1.0.2 #}
+{% extends 'base.html' %}
+{% block title %}How to use{% endblock %}
+{% block width %}guide{% endblock %}
+{% block body %}
+<p class="crumb"><a href="{{ url_for('main.home') }}">{{ 'Back to the tracker' if g.user else 'Back to sign in' }}</a></p>
+<h1>How to use the Audit Tracker</h1>
+<p>The tracker holds every project that has to be registered with CERT on the AMBAK portal, its AMBAK number, and every follow-up until it is closed.</p>
+<nav class="contents" aria-label="On this page"><a href="#steps">Step by step</a><a href="#roles">Roles</a><a href="#colours">Colours</a><a href="#fill">Filling in the form</a><a href="#excel">Excel</a><a href="#find">Finding things</a><a href="#trouble">If something is wrong</a></nav>
+
+<h2 id="steps">A project from start to finish</h2>
+<ol class="process">
+  <li><b>Add the project.</b> <span>{{ ROLES.manager }} or {{ ROLES.auditor }}</span>
+    <p>Choose <b>Add project</b> and fill in what is known. Set Audit Progress to <b>Planned</b> with the expected start date, or to <b>Audit Started</b>. The AMBAK number is not asked, because CERT issues it later.</p></li>
+  <li><b>Register it with CERT.</b> <span>{{ ROLES.auditor }}</span>
+    <p>When the start date comes, the project appears on the Overview under <b>Register with CERT now</b>. Open it, use <b>Copy</b> to take each detail to the AMBAK portal, then type the number CERT issued and choose <b>Save number</b>. Each number can be used once.</p></li>
+  <li><b>Keep the details up to date.</b> <span>{{ ROLES.manager }}</span>
+    <p>Choose <b>Edit</b> on the project. After a change the whole row turns yellow until CERT has it too.</p></li>
+  <li><b>Take the change to CERT.</b> <span>{{ ROLES.auditor }}</span>
+    <p><b>Pending update to CERT</b> on the Overview lists the changed projects. Open one to see the value CERT has and the value now. Update the portal, then choose <b>Mark as updated at CERT</b>.</p></li>
+  <li><b>Start a follow-up.</b> <span>{{ ROLES.manager }}</span>
+    <p>Choose <b>Re-verification</b> on the project. A new version is ready with the type <b>{{ entry.KINDS[1] }}</b>. Give its auditors and start date, and correct the scope if it changed. The AMBAK number stays the same. The auditor then takes it to CERT as in step 4. Repeat for each version.</p></li>
+  <li><b>Say that everything is fixed.</b> <span>{{ ROLES.manager }}</span>
+    <p>Choose <b>All fixed, ready to close</b>. The project then appears under <b>Ready to close</b> on the auditor's Overview.</p></li>
+  <li><b>Close it.</b> <span>{{ ROLES.auditor }} or {{ ROLES.manager }}</span>
+    <p>Choose <b>Close project</b>, check the final scope, enter the certificate number if there is one, and choose <b>Confirm and close</b>. Close it in the AMBAK portal as well. A closed project can be opened again with <b>Reopen for re-verification</b>.</p></li>
+</ol>
+
+<h2 id="roles">Who can do what</h2>
+<div class="scroll"><table class="list">
+  <thead><tr><th scope="col">Role</th><th scope="col">Can do</th></tr></thead>
+  <tbody>
+  <tr><th scope="row">{{ ROLES.admin }}</th><td>Everything, and also: users and roles, added fields, archive, activity log, backups</td></tr>
+  <tr><th scope="row">{{ ROLES.manager }}</th><td>Add and edit projects, start follow-ups, mark as ready to close, close, import and export. {% if model.managers_register %}In this office also registers with CERT{% else %}Not the AMBAK number and not marking as updated at CERT{% endif %}</td></tr>
+  <tr><th scope="row">{{ ROLES.auditor }}</th><td>Everything HR can do. Registers with CERT, enters the AMBAK number and marks changes as updated at CERT</td></tr>
+  {% if model.assign %}<tr><th scope="row">{{ ROLES.tester }}</th><td>Sees everything. Updates progress, report dates, status and remarks of assigned projects</td></tr>{% endif %}
+  <tr><th scope="row">{{ ROLES.viewer }}</th><td>Sees, searches and exports everything. Changes nothing</td></tr>
+  </tbody>
+</table></div>
+<p>Your admin gives you a username and a password that works once. You choose your own password when you first sign in.</p>
+
+<h2 id="colours">What the colours mean</h2>
+<dl class="colours">
+  <div><dt><span class="state new">New</span></dt><dd>It has no AMBAK number yet and its start date has come. Register it with CERT.</dd></div>
+  <div><dt><span class="state pending">Pending</span></dt><dd>Something changed after the last update at CERT. The changed boxes are darker. Remarks, overall status and the certificate do not count as a change for CERT.</dd></div>
+  <div><dt><span class="state scheduled">Scheduled</span></dt><dd>The audit is planned and has not started.</dd></div>
+  <div><dt><span class="state closed">Closed</span></dt><dd>Closed at CERT.</dd></div>
+  <div><dt><span class="state">Ongoing</span></dt><dd>White rows: registered, up to date at CERT and still open.</dd></div>
+</dl>
+
+<h2 id="fill">Filling in the form</h2>
+<ul>
+  <li><b>What is needed:</b> the client name, the project name and whether the audit is planned or started. The rest can follow later.</li>
+  <li><b>No name, code or PO number yet:</b> tick <b>Not assigned</b>. A project without a name is listed under its client's name.</li>
+  <li><b>Dates:</b> {% if model.no_past_dates == 'always' %}only today and later can be chosen, on new and on existing projects. A date that was saved before stays as it is{% elif model.no_past_dates == 'new' %}a new project and the start of a new follow-up only take today and later{% else %}a planned audit needs a start date of today or later{% endif %}. The chosen date is written in words under the box, because some browsers show the month first.</li>
+  <li><b>More than one representative:</b> choose <b>Add another representative</b>. Each has a name, a role and an email address.</li>
+  <li><b>More than one auditor:</b> choose <b>Add another auditor</b> in that version, also for the first audit. Give each a name and a role. If someone works on it for only part of the time, or joins at a later version, choose <b>Own dates</b> and give theirs. Otherwise the dates of the version count.</li>
+  <li><b>Audit type of a version:</b> <b>{{ entry.KINDS[0] }}</b> or <b>{{ entry.KINDS[1] }}</b>.</li>
+  <li><b>Two people edit at once:</b> nothing is lost. If both changed the same box, you see both values and choose.</li>
+</ul>
+
+<h2 id="excel">Excel</h2>
+<ul>
+  <li><b>Export to Excel</b> on All projects gives the office sheet with its own format and all its columns, for the projects shown or for all. A separate choice adds the row colours and added fields.</li>
+  <li><b>Import from Excel</b>, in the menu under your name, reads the same sheet, or rows you paste. You check the rows before anything is saved. Past dates are accepted here, so old projects can be brought in.</li>
+  <li>Several people share one cell, for example <code>Version 1 - Asha (Lead Auditor), Ravi (Auditor)</code>.</li>
+</ul>
+
+<h2 id="find">Finding things</h2>
+<ul>
+  <li><b>Search</b> looks in every column: name, client, auditor, AMBAK number, address. Press <kbd>/</kbd> to jump to it.</li>
+  <li>The tabs on <b>All projects</b> show one group, such as Pending update or Closed. <b>Excel columns</b> shows the whole sheet and <b>Short list</b> the main details.</li>
+  <li><b>Calendar</b> shows the dates of each audit and when to register.</li>
+  <li>Each project has its <b>History</b>: who changed what and when, with the old and the new value.</li>
+</ul>
+
+<h2 id="trouble">If something is wrong</h2>
+<ul>
+  <li><b>Not saved yet:</b> the message at the top names the boxes to correct. What you typed is kept.</li>
+  <li><b>Your role does not allow this:</b> ask your admin if you need it.</li>
+  <li><b>Forgotten password or locked account:</b> ask your admin for a new password. After several wrong tries, wait five minutes.</li>
+  <li><b>A wrong change:</b> open the project's History, look up the old value and type it in again.</li>
+</ul>
+<p class="quiet">Activity is recorded, including sign-ins, pages opened and changes.</p>
+{% endblock %}

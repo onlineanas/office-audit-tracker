@@ -34,7 +34,7 @@ def test_nothing_opens_without_signing_in(browser, add, con):
 def test_every_route_is_covered_by_a_check(app):
     """A new page must be listed here, so nobody forgets its permission test."""
     known = {re.sub(r"\d+|abc", "#", u) for u in [*ALL, *STAFF, *ADMIN, *POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/1/cert", "/projects/seen",
-             "/logout", "/", "/login", "/certificate", "/healthz", "/favicon.ico"]}
+             "/logout", "/", "/login", "/certificate", "/healthz", "/favicon.ico", "/help"]}
     rules = {re.sub(r"<any\((.+?)\):\w+>", lambda m: m[1].split(",")[0], r.rule) for r in app.url_map.iter_rules() if r.endpoint != "static"}
     assert {re.sub(r"<.+?>", "#", r) for r in rules} <= known
 

@@ -43,8 +43,9 @@ def clean_text(value):
 
 
 class Model:
-    def __init__(self, stages, fields, assign=False, managers_register=False):
+    def __init__(self, stages, fields, assign=False, managers_register=False, no_past_dates="always"):
         self.stages, self.base, self.assign, self.managers_register = stages, fields, assign, managers_register
+        self.no_past_dates = no_past_dates      # "always", "new" (new projects and new follow-ups only) or "never"
         self._use([], {})
 
     def _use(self, custom, labels):
@@ -77,6 +78,11 @@ class Model:
 
     def show(self, key, value):
         return show_date(value) if self.by_key.get(key, {}).get("type") == "date" else (value or "")
+
+    def title(self, data):
+        """What to call a project. The client stands in while the project has no name of its own."""
+        name = data.get("project_name")
+        return name if name and name != self.by_key["project_name"].get("none") else data.get("client_name") or name or ""
 
     def groups(self):
         out = {}

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 DEFAULTS = {
     "host": "0.0.0.0",              # listen on the whole office network  # nosec B104
@@ -72,7 +72,7 @@ def save_config(folder: Path, changes: dict) -> None:
 
 
 def load_fields(folder: Path):
-    """Return (stages, fields, whether testers are assigned to projects, whether managers register with CERT). A fields.json in the data folder wins over the built-in one."""
+    """Return (stages, fields, whether testers are assigned to projects, whether managers register with CERT, which dates cannot be in the past). A fields.json in the data folder wins over the built-in one."""
     path = folder / "fields.json"
     if not path.exists():
         path = APP_DIR / "fields.json"
@@ -93,7 +93,10 @@ def load_fields(folder: Path):
             raise ConfigError(f"{path}: choice field {key!r} needs options")
     if CORE_FIELDS - seen:
         raise ConfigError(f"{path}: these fields can be renamed but not removed: {sorted(CORE_FIELDS - seen)}")
-    return stages, fields, spec.get("assign_testers") is True, spec.get("managers_register") is True
+    past = spec.get("no_past_dates", "always")
+    if past not in ("always", "new", "never"):
+        raise ConfigError(f"{path}: 'no_past_dates' must be always, new or never")
+    return stages, fields, spec.get("assign_testers") is True, spec.get("managers_register") is True, past
 
 
 def template_path(folder: Path) -> Path:

@@ -1,6 +1,6 @@
 # Security test report
 
-Version 1.0.1, tested 26 December 2026. The tests run with `python -m pytest`; the code scans run with them on GitHub, and the attack scan in the workflow `Attack scan`.
+Version 1.0.2, tested 26 December 2026. The tests run with `python -m pytest`; the code scans run with them on GitHub, and the attack scan in the workflow `Attack scan`.
 
 | Threat | Protection | How it was tested | Result |
 |---|---|---|---|
@@ -8,6 +8,7 @@ Version 1.0.1, tested 26 December 2026. The tests run with `python -m pytest`; t
 | Staff changing what they may not | The role Others changes nothing; HR cannot enter the AMBAK number or clear a change that CERT does not have; only admins reach users, fields and logs | Forged forms for forbidden actions and fields, for each role | Pass |
 | Password guessing | scrypt hashes; at least 12 characters; 5 failures lock the account for 5 minutes, 30 lock the address | Repeated wrong sign-ins, also from another address, and the time limit | Pass |
 | Finding valid usernames | Same answer for unknown and known names | Compared both answers | Pass |
+| Guide without sign-in | The page `How to use` is fixed text | Holds no client data, folder or version number; nothing else opens without signing in | Pass |
 | SQL injection | Values are bound, never pasted into SQL | Attack strings in sign-in, search, sort, filters, project fields and the log filter | Pass |
 | Script injection | Output is escaped; the content security policy allows no inline script | Attack strings in names, fields, field labels, imports and addresses, checked on every page | Pass |
 | Forged requests | Form token tied to the session; SameSite cookies | Missing, wrong and another user's token | Pass |

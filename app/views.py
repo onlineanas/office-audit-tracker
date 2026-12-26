@@ -18,7 +18,7 @@ from .db import meta, now, set_meta, tx
 from .projects import AMBAK, FROM_CERT, NEW, NUMBER, Conflict, Duplicate, clean_text, mark_seen, tester_names
 
 bp = Blueprint("main", __name__)
-OPEN = {"main.login", "main.healthz", "main.favicon", "main.certificate", "static"}
+OPEN = {"main.login", "main.healthz", "main.favicon", "main.guide", "main.certificate", "static"}
 PAGE = 100
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -169,7 +169,7 @@ def overview():
     counts = M().upload_counts(g.db, today)
     rows = {v: M().search(g.db, g.user, {"view": v, "sort": "start", "dir": "asc"}, today, 6) for v, *_ in lists}
     latest = g.db.execute(
-        "SELECT c.project_id, c.user_name, c.action, MAX(c.at) at, GROUP_CONCAT(c.field) fields, json_extract(p.data,'$.project_name') name "
+        "SELECT c.project_id, c.user_name, c.action, MAX(c.at) at, GROUP_CONCAT(c.field) fields, json_extract(p.data,'$.project_name') project_name, json_extract(p.data,'$.client_name') client_name "
         "FROM (SELECT * FROM changes ORDER BY id DESC LIMIT 300) c JOIN projects p ON p.id=c.project_id WHERE p.archived=0 "
         "GROUP BY c.project_id, c.version ORDER BY MAX(c.id) DESC LIMIT 7").fetchall()
     return render_template("overview.html", lists=lists, rows=rows, counts=counts, latest=latest, steps=first_steps())
@@ -257,6 +257,9 @@ def suggestions():
                 "SELECT DISTINCT json_extract(data,?) v FROM projects WHERE v IS NOT NULL ORDER BY v COLLATE NOCASE LIMIT 1000", (path,))]
         elif f["type"] == "suggest":
             out[f["key"]] = f["options"]
+    texts = g.db.execute("SELECT DISTINCT json_extract(data,'$.auditor_names') v FROM projects WHERE v IS NOT NULL LIMIT 1000").fetchall()
+    names = {name for r in texts for v in entry.versions({"auditor_names": r["v"]}) or [] for name, *_ in entry.crew(v["auditors"]) if name}
+    out["auditors"] = sorted(names, key=str.casefold)
     return out
 
 
@@ -267,12 +270,16 @@ def form_page(p, values, errors, status=200, **extra):
     rows = extra.pop("rows", None) or entry.versions(values)
     if rows == []:
         rows = [{"no": 1}]
-    return render_template("form.html", p=p, rows=rows, entry=entry, v=values, errors=errors, allowed=allowed, people=people(),
+    return render_template("form.html", p=p, rows=rows, entry=entry, last=max((int(r["no"]) for r in entry.versions(p["data"]) or []), default=0) if p else 0,
+                           least=date.today().isoformat() if not p and M().no_past_dates != "never" else "1990-01-01", v=values, errors=errors, allowed=allowed, people=people(),
                            suggest=suggestions(), **{"theirs": {}, "message": None, **extra}), status
 
 
 def check_process(values, old, errors):
-    """Rules of the hand-over to CERT, for what is being changed now."""
+    """Rules of the hand-over to CERT, for what is being changed now. old is None for a new project."""
+    for key, message in entry.past_dates(M(), values, old, date.today()).items():
+        errors.setdefault(key, message)
+    old = old or {}
     problem = entry.plan_problem(values, old, date.today())
     if problem:
         errors.setdefault("auditing_period", problem)
@@ -304,7 +311,7 @@ def new_project():
     errors |= wrong
     if "audit_progress" in M().by_key and not values.get("audit_progress"):
         errors.setdefault("audit_progress", "Choose whether the audit is planned or has started.")
-    check_process(values, {}, errors)
+    check_process(values, None, errors)
     stage = request.form.get("stage", "") if M().stages else ""
     ids, ok = picked_testers()
     if M().stages and stage not in M().stages:
@@ -322,7 +329,7 @@ def new_project():
     if errors:
         log_event("Project not saved", "; ".join(M().label(k) for k in errors), "failed")
         return form_page(None, {**raw, "stage": stage, "tester_ids": set(ids)}, errors, 400, rows=entry.sent_rows(request.form))
-    log_event("Added project", f"#{pid} {values['project_name']}")
+    log_event("Added project", f"#{pid} {M().title(values)}")
     flash("Project added.")
     for n in [*notes(values), M().same_code(g.db, pid, values)]:
         if n:
@@ -363,7 +370,7 @@ def project(pid):
             first = json.loads(h["new"])
             h["first"] = [(k, first[k]) for k in ["stage", "testers", *[f["key"] for f in M().fields]] if first.get(k)]
     mark_seen(g.db, g.user["id"], pid)
-    log_event("Viewed project", f"#{pid} {p['data'].get('project_name', '')}")
+    log_event("Viewed project", f"#{pid} {M().title(p['data'])}")
     return render_template("project.html", p=p, entry=entry, following=next_in_line(pid) if request.args.get("done") else None, history=history, fresh=fresh, allowed=editable(p), notes=notes(p["data"]),
                            missing=M().missing(p["data"]), follow_up=follow_up(p["data"]), rows=entry.versions(p["data"]),
                            before=M().changed_since(g.db, pid, p["cert_version"], p["data"]))
@@ -392,7 +399,7 @@ def edit_project(pid):
     errors |= wrong
     for k in set(M().version_keys) & set(values):       # a version line that was started and left empty
         values[k] = re.sub(r"(?i)(?:^|\n)version \d+ *-?$", "", values[k])
-    for k in [k for k in errors if p["data"].get(k) and values[k] == p["data"][k]]:
+    for k in [k for k in errors if p["data"].get(k) and values.get(k) == p["data"][k]]:
         del errors[k]       # an old value that is no longer offered may stay as it is
     check_process(values, p["data"], errors)
     again = request.form.get("reopen") == "1" and set(M().version_keys) <= allowed
@@ -567,6 +574,7 @@ def calendar():
     days = {}
     for e in g.db.execute(sql + " ORDER BY e.date, name", params):
         e = dict(e)
+        e["name"] = M().title({"project_name": e["name"], "client_name": e["client"]})
         if e["waiting"] and e["kind"] == "auditing_period" and e["date"] == e["start_date"] and e["label"].endswith("starts"):
             e |= {"kind": "register", "label": "Register with CERT"}
         days.setdefault(e["date"], []).append(e)
@@ -975,6 +983,12 @@ def certificate():
     if not path.exists():
         abort(404)
     return send_file(path, mimetype="application/x-x509-ca-cert", as_attachment=True, download_name="audit-tracker.crt")
+
+
+@bp.get("/help")
+def guide():
+    """How to use the tracker. Open to everyone who can reach the sign-in page."""
+    return render_template("help.html", entry=entry)
 
 
 @bp.get("/favicon.ico")

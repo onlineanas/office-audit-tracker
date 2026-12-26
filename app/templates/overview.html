@@ -19,7 +19,7 @@
     <div class="scroll"><table class="list">
       <thead><tr><th scope="col">Project</th><th scope="col">Client</th><th scope="col">{{ {'to_update': 'Changed', 'ready': 'AMBAK number'}.get(view, 'Audit start') }}</th><th scope="col"><span class="skip">Open</span></th></tr></thead>
       <tbody>{% for p in rows[view] %}<tr>
-        <th scope="row"><a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a><small>{{ p.data.project_code if p.data.project_code != model.by_key.project_code.get('none') }}</small></th>
+        <th scope="row"><a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ model.title(p.data)|breakable }}</a><small>{{ p.data.project_code if p.data.project_code != model.by_key.project_code.get('none') }}</small></th>
         <td>{{ p.data.client_name }}</td>
         <td>{% if view == 'to_update' %}{% for k in p.to_upload %}{{ model.label(k) }}{{ ', ' if not loop.last }}{% endfor %}{% elif view == 'ready' %}{{ p.data.ambak_audit_number }}{% else %}{{ p.start_date|day or 'No date' }}{% endif %}</td>
         <td class="do"><a class="button" href="{{ url_for('main.project', pid=p.id) }}">{{ button }}</a></td></tr>{% endfor %}</tbody>
@@ -38,7 +38,7 @@
     {% endif %}
     <section><h2>Latest changes</h2>
       {% if latest %}<ol class="history">{% for c in latest %}
-        <li><p><a href="{{ url_for('main.project', pid=c.project_id) }}">{{ c.name|breakable }}</a></p>
+        <li><p><a href="{{ url_for('main.project', pid=c.project_id) }}">{{ model.title({'project_name': c.project_name, 'client_name': c.client_name})|breakable }}</a></p>
           <p>{{ c.user_name }} {{ m.did(c.action) }}{% if c.fields %} {% for k in c.fields.split(',')[:3] %}{{ model.label(k) }}{{ ', ' if not loop.last }}{% endfor %}{% if c.fields.split(',')|length > 3 %} and more{% endif %}{% endif %}</p><time datetime="{{ c.at }}">{{ c.at|local }}</time></li>{% endfor %}</ol>
       {% else %}<p class="quiet">Nothing yet.</p>{% endif %}</section>
   </aside>

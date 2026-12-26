@@ -8,8 +8,9 @@ import openpyxl
 import pytest
 from conftest import PW, text
 
-from app import create_app, dates, db
-from app.config import APP_DIR, ConfigError
+from app import create_app, dates, db, entry
+from app.auth import roles
+from app.config import APP_DIR, VERSION, ConfigError
 
 
 # ---------- FR1 users ----------
@@ -262,6 +263,7 @@ def test_dates_are_day_first():
 
 # ---------- roles and workflow ----------
 @pytest.mark.work
+@pytest.mark.usefixtures("old_dates")
 def test_tester_updates_only_own_projects_and_fields(browser, add, uid):
     mine, other = add(testers=[uid["tara"]]), add(testers=[uid["theo"]])
     t = browser("tara")
@@ -336,7 +338,7 @@ def test_changes_stay_marked_until_uploaded_to_cert(browser, add, con):
     assert in_list(v, "at_cert")                                # remarks are not sent to CERT
     m.post(f"/projects/{pid}/edit", {"version": "2", "auditor_names": "Version 1 - Tara\nVersion 2 - Theo"})
     for _ in range(2):                                          # opening the project does not clear it
-        assert '<td class="changed"><div class="pair"><span>Theo' in text(v.get(f"/projects/{pid}"))
+        assert '<td class="changed"><div class="pair"><span class="lines">Theo' in text(v.get(f"/projects/{pid}"))
         assert 'class="versions changed"' in text(v.get("/projects?view=to_update"))
     m.post(f"/projects/{pid}/edit", {"version": "3", "auditor_names": "Version 1 - Tara"})
     assert in_list(v, "at_cert")                                # put back as it was
@@ -424,10 +426,157 @@ def test_no_stages_or_deadline_tracking(browser, add):
         assert not re.search(r"Stage|Proposal|Overdue|\bDue\b|\bdue\b(?!=)|in 7 days", text(b.get(url))), url
 
 
-# ---------- the entry boxes ----------
 SOON, LATER, PAST = (date.today() + timedelta(days=3)), (date.today() + timedelta(days=9)), (date.today() - timedelta(days=2))
 
 
+# ---------- dates in the past ----------
+def new_project(**more):
+    return {"project_name": "P", "client_name": "C", "audit_progress": "Audit Started", **more}
+
+
+@pytest.mark.parametrize("name", ["mona", "rita", "boss"])
+def test_a_new_project_takes_no_past_date(browser, app, name, con):
+    b, today = browser(name), date.today()
+    page = text(b.get("/projects/new"))
+    assert page.count(f'min="{today}"') == page.count('type="date"') == 3
+    b_admin = browser("boss")
+    b_admin.post("/fields", {"label": "Order date", "type": "date"})
+    for bad in ({"entry_date": str(PAST)}, {"custom_1": str(PAST)}, rows((1, "A", PAST, "", "")), rows((1, "A", PAST, today, "")),
+                {"auditing_period": f"Version 1 - {PAST:%d-%m-%Y}"}, {"auditing_period": f"started on {PAST:%d-%m-%Y}"}, {"report_status": f"Version 1 - {PAST:%d-%m-%Y}"}):
+        r = b.post("/projects/new", new_project(**bad))
+        assert r.status_code == 400 and "in the past" in text(r), bad
+    assert not con.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+    assert b.post("/projects/new", new_project(entry_date=str(today), **rows((1, "A", today, LATER, "")))).status_code == 302
+
+
+def test_no_past_date_on_an_existing_project(browser, add, con):
+    """The office rule: what is filled in now is today or later. What was saved before stays."""
+    old = {"entry_date": str(PAST), "auditing_period": f"Version 1 - {PAST:%d-%m-%Y}", "auditor_names": f"Version 1 - A (Auditor, {PAST:%d-%m-%Y})", "report_status": ""}
+    pid = add(ambak_audit_number="AUD1", audit_progress="Audit Started", **old)
+    today, dmy = date.today(), "{:%d-%m-%Y}".format
+
+    def save(name="mona", **v):
+        version = con.execute("SELECT version FROM projects WHERE id=?", (pid,)).fetchone()[0]
+        return browser(name).post(f"/projects/{pid}/edit", {"version": str(version), **v})
+    kept = f"A (Auditor, {dmy(PAST)})"
+    assert save(remarks="x", entry_date=str(PAST), **rows((1, kept, PAST, "", ""))).status_code == 302 and stored(con, pid)["auditor_names"] == old["auditor_names"]
+    for name in ("mona", "rita", "boss"):
+        for bad in ({"entry_date": str(PAST - timedelta(days=1))}, rows((1, kept, PAST, PAST, "")), rows((1, kept, PAST, "", PAST)), rows((1, kept, PAST, today, ""), (2, "B", PAST, "", "")),
+                    rows((1, f"{kept}, B (Auditor, {dmy(today - timedelta(days=1))})", PAST, "", "")), rows((1, kept, PAST, "", ""), (2, f"B ({dmy(PAST)})", today, "", ""))):
+            r = save(name, **bad)
+            assert r.status_code == 400 and "in the past" in text(r), bad
+    assert save(**rows((1, f"{kept}, B (Auditor, {dmy(today)} to {dmy(LATER)})", PAST, today, today))).status_code == 302
+
+
+def test_an_auditors_own_time_goes_to_cert(browser, add, con):
+    m, r, dmy = browser("mona"), browser("rita"), "{:%d-%m-%Y}".format
+    pid = add(ambak_audit_number="AUD1", audit_progress="Audit Started", auditing_period=f"Version 1 - {SOON:%d-%m-%Y}", auditor_names="Version 1 - Asha (Auditor)")
+    version = 1
+    for who in ("Asha (Lead Auditor)", "Asha (Lead Auditor), Ravi (Auditor)", f"Asha (Lead Auditor), Ravi (Auditor, {dmy(SOON)} to {dmy(LATER)})"):
+        assert not in_list(r, "to_update")
+        assert m.post(f"/projects/{pid}/edit", {"version": str(version), **rows((1, who, SOON, "", ""))}).status_code == 302
+        assert in_list(r, "to_update") and stored(con, pid)["auditor_names"] == f"Version 1 - {who}"
+        r.post(f"/projects/{pid}/cert", {"version": str(version + 1)})
+        version += 2
+    assert entry.crew(who)[1] == ("Ravi", "Auditor", str(SOON), str(LATER))
+    bad = m.post(f"/projects/{pid}/edit", {"version": str(version), **rows((1, f"Asha ({dmy(LATER)} to {dmy(SOON)})", SOON, "", ""))})
+    assert bad.status_code == 400 and "end before they start" in text(bad)
+
+
+def test_past_dates_after_a_project_exists(browser, app, add, con):
+    """The milder rule, for an office that types report dates in later."""
+    m, model = browser("mona"), app.config["MODEL"]
+    model.no_past_dates = "new"
+    pid = add(ambak_audit_number="AUD1", audit_progress="Audit Started", auditing_period=f"Version 1 - {PAST:%d-%m-%Y}", auditor_names="Version 1 - A")
+
+    def save(**v):
+        version = con.execute("SELECT version FROM projects WHERE id=?", (pid,)).fetchone()[0]
+        return m.post(f"/projects/{pid}/edit", {"version": str(version), **v})
+    assert save(**rows((1, "A", PAST, PAST, PAST))).status_code == 302                              # typed in later, as the office does
+    r = save(**rows((1, "A", PAST, PAST, PAST), (2, "B", PAST, "", "")))
+    assert r.status_code == 400 and "Version 2 has a date in the past" in text(r)
+    assert save(**rows((1, "A", PAST, PAST, PAST), (2, "B", date.today(), "", ""))).status_code == 302
+    before = PAST - timedelta(days=1)
+    assert save(entry_date=str(PAST)).status_code == 302
+    model.no_past_dates = "always"
+    assert save(entry_date=str(before)).status_code == 400 and save(entry_date=str(PAST), remarks="same date").status_code == 302
+    model.no_past_dates = "never"
+    assert save(entry_date=str(before)).status_code == 302
+
+
+# ---------- no project name, several people ----------
+def test_a_project_without_a_name_goes_by_its_client(browser, con):
+    r = browser("rita")
+    none = {"project_name_shown": "1", "project_name_none": "1", "project_code_shown": "1", "project_code_none": "1"}
+    assert r.post("/projects/new", new_project(project_name="", project_name_shown="1")).status_code == 400
+    for client in ("Kochi Example", "Pune Example"):
+        assert r.post("/projects/new", {**new_project(client_name=client, **none), **rows((1, "A", date.today(), "", ""))}).status_code == 302
+    assert stored(con, 1)["project_name"] == stored(con, 2)["project_name"] == "Not assigned"
+    page = text(r.get("/projects/1"))
+    assert "<h1>Kochi Example</h1>" in page and "No project name" in page
+    assert ">Kochi Example</a>" in text(r.get("/overview")) and "</b>Kochi Example</a>" in text(r.get("/calendar"))
+    assert ">Pune Example</a>" in text(r.get("/projects?cols=short")) and "Not assigned</a>" in text(r.get("/projects?cols=excel"))
+    assert 'name="project_name_none" value="1" data-none="project_name" checked' in text(r.get("/projects/1/edit"))
+
+
+def contacts(*people):
+    return {"auditee_contact_shown": "1", **{f"auditee_contact_{k}": [p[i] for p in people] for i, k in enumerate(("name", "role", "email"))}}
+
+
+def test_several_representatives(browser, con):
+    m = browser("mona")
+    asha, ravi = ("Asha Rao", "IT Head", "asha@example.com"), ("Ravi", "Manager, Security", "")
+    assert m.post("/projects/new", {**new_project(), **contacts(asha, ("", "", ""), ravi, ("Meera", "", ""))}).status_code == 302
+    was = stored(con, 1)["auditee_contact"]
+    assert was == "1. Asha Rao, IT Head, asha@example.com\n2. Ravi, Manager, Security\n3. Meera"
+    assert entry.people(was) == [dict(zip(entry.CONTACT, p, strict=True)) for p in (asha, ravi, ("Meera", "", ""))]
+    assert text(m.get("/projects/1/edit")).count('name="auditee_contact_name"') == 3
+    m.post("/projects/1/edit", {"version": "1", **contacts(asha, ravi, ("Meera", "", ""))})
+    assert stored(con, 1)["auditee_contact"] == was
+    m.post("/projects/1/edit", {"version": "1", **contacts(ravi)})
+    assert stored(con, 1)["auditee_contact"] == "Ravi, Manager, Security"
+    r = m.post("/projects/1/edit", {"version": "2", **contacts(asha, ("", "Head", "h@example.com"))})
+    assert r.status_code == 400 and "Write the name too" in text(r) and 'value="h@example.com"' in text(r) and 'value="Asha Rao"' in text(r)
+
+
+@pytest.mark.parametrize("old,names", [
+    ("", [""]), ("Asha", ["Asha"]), ("Asha, IT Head, a@example.com", ["Asha"]), ("Asha\nIT Head\na@example.com", ["Asha"]),
+    ("Asha, Head, a@example.com, Ravi, b@example.com", ["Asha", "Ravi"]), ("Asha, Head\nRavi, Manager", ["Asha", "Ravi"]),
+    ("Asha, a@example.com\nRavi, b@example.com\n", ["Asha", "Ravi"]), ("1) Asha\n2) Ravi", ["Asha", "Ravi"]),
+    ("a@example.com, b@example.com", None), ("Asha a@example.com and Ravi", None), ("Asha <a@example.com>, x, y", None)])
+def test_representatives_in_old_sheets(browser, add, con, old, names):
+    got = entry.people(old)
+    assert (got and [p["name"] for p in got]) == names
+    pid = add(auditee_contact=old)
+    was = stored(con, pid).get("auditee_contact")
+    if got:         # saving the page as it is changes nothing
+        browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "remarks": "x", **contacts(*[tuple(p.values()) for p in got])})
+        assert stored(con, pid).get("auditee_contact") == was
+
+
+def test_auditors_with_roles_and_the_audit_type(browser, add, con):
+    pid = add(auditor_names="Version 1 - Asha, Ravi\nVersion 2- Tara")
+    m = browser("mona")
+
+    def save(version, *versions):
+        return m.post(f"/projects/{pid}/edit", {"version": str(version), "v_no": [str(v[0]) for v in versions], "v_auditors": [v[1] for v in versions], "v_kind": [v[2] for v in versions],
+                                                "v_start": [""] * len(versions), "v_end": [""] * len(versions)})
+    first, follow = entry.KINDS
+    save(1, (1, "Asha, Ravi", first), (2, "Tara", follow))
+    assert stored(con, pid)["auditor_names"] == "Version 1 - Asha, Ravi\nVersion 2- Tara"            # the usual type is not written
+    save(1, (1, "Asha (Lead Auditor), Ravi (Auditor, web)", first), (2, "Tara", first), (3, "", follow))
+    assert stored(con, pid)["auditor_names"] == "Version 1 - Asha (Lead Auditor), Ravi (Auditor, web)\nVersion 2 (First audit) - Tara"
+    assert entry.crew("Asha (Lead Auditor), Ravi (Auditor, web), Tara") == [("Asha", "Lead Auditor", "", ""), ("Ravi", "Auditor, web", "", ""), ("Tara", "", "", "")]
+    page = text(m.get(f"/projects/{pid}/edit"))
+    assert page.count("<option selected>First audit</option>") == 2 and "Follow-up audit" in page
+    assert "Asha (Lead Auditor)" in text(m.get(f"/projects/{pid}")) and '<option value="Ravi">' in page
+    r = save(2, (1, "(Lead Auditor)", first))
+    assert r.status_code == 400 and "Write the name of each auditor" in text(r)
+    r = save(2, (1, "Asha", "Something else"))
+    assert r.status_code == 400 and "Choose the audit type" in text(r)
+
+
+# ---------- the entry boxes ----------
 def stored(con, pid):
     return json.loads(con.execute("SELECT data FROM projects WHERE id=?", (pid,)).fetchone()[0])
 
@@ -437,8 +586,9 @@ def rows(*versions):
     return {f"v_{k}": [str(v[i]) for v in versions] for i, k in enumerate(("no", "auditors", "start", "end", "report"))}
 
 
-def test_boxes_write_the_sheets_own_text(browser, con):
+def test_boxes_write_the_sheets_own_text(browser, app, con):
     m = browser("mona")
+    app.config["MODEL"].no_past_dates = "never"
     r = m.post("/projects/new", {
         "project_name": "P", "client_name": "C", "audit_progress": "Audit Started",
         "audit_type_shown": "1", "audit_type": ["API", "WEB", "Others"], "audit_type_other": "Red team",
@@ -470,7 +620,7 @@ def test_saving_the_boxes_unchanged_keeps_the_sheets_spelling(browser, add, con)
 
 
 @pytest.mark.parametrize("values,box", [({"auditor_names": "Asha did both"}, 'name="auditor_names"'), ({"auditing_period": "Version 1 - 31-02-2026"}, 'name="auditing_period"'),
-                                        ({"auditee_contact": "A, a@example.com, B, b@example.com"}, 'name="auditee_contact"')])
+                                        ({"auditee_contact": "A, a@example.com and also B"}, 'name="auditee_contact"')])
 def test_text_that_does_not_fit_the_boxes_stays_editable(browser, add, values, box):
     pid = add(**values)
     assert box in text(browser("mona").get(f"/projects/{pid}/edit"))
@@ -572,6 +722,7 @@ def test_managers_may_register_when_the_office_wants_that(browser, app, add, con
     assert stored(con, pid)["ambak_audit_number"] == "X"
 
 
+@pytest.mark.usefixtures("old_dates")
 def test_finished_projects_are_closed_with_their_final_scope(browser, add, con):
     pid = add(ambak_audit_number="AUD1", audit_scope="https://old.example.com", audit_progress="Audit Started", overall_status="Ongoing")
     m, r, v = browser("mona"), browser("rita"), browser("vik")
@@ -658,6 +809,7 @@ def test_whole_row_is_marked_until_cert_is_up_to_date(browser, add, con):
 
 
 @pytest.mark.work
+@pytest.mark.usefixtures("old_dates")
 def test_tester_fills_in_report_dates_only(browser, add, uid, con):
     pid = add(testers=[uid["tara"]], auditor_names="Version 1 - Tara", auditing_period="Version 1 - 01-02-2026")
     t = browser("tara")
@@ -713,6 +865,7 @@ def test_archive_is_admin_only_and_keeps_history(browser, add, con):
 
 # ---------- fields added in the app ----------
 @pytest.mark.work
+@pytest.mark.usefixtures("old_dates")
 def test_admin_adds_optional_fields(browser, add, uid):
     boss = browser("boss")
     pid = add(testers=[uid["tara"]])
@@ -803,3 +956,27 @@ def test_password_rules(browser):
         assert v.post("/password", {"old": PW, "new": new, "again": new}).status_code == 400
     assert v.post("/password", {"old": PW, "new": "good-long-pass", "again": "different-pass"}).status_code == 400
     assert v.post("/password", {"old": "wrong", "new": "good-long-pass", "again": "good-long-pass"}).status_code == 400
+
+
+# ---------- the guide ----------
+def test_the_guide_is_open_to_all_and_up_to_date(browser, app, add):
+    """Every release: read app/templates/help.html, correct it, then raise the version in its first lines."""
+    add(client_name="Secret Client Ltd")
+    b = browser()
+    assert 'href="/help"' in text(b.get("/login"))
+    page = text(b.get("/help"))
+    source = (APP_DIR / "templates" / "help.html").read_text(encoding="utf-8")
+    assert f"Checked for version {VERSION} #" in source, "Read the guide again for this version"
+    assert VERSION not in page.split("<main")[1] and "Secret Client" not in page and str(app.config["FOLDER"]) not in page
+    for role in roles(app.config["MODEL"]).values():
+        assert f'<th scope="row">{role}</th>' in page, role
+    for word in (*entry.KINDS, "Not assigned"):
+        assert word in page
+    # What the guide calls a button, a list or a tab has to exist on the screens.
+    screens = "".join(f.read_text(encoding="utf-8") for d in ("templates", "static") for f in (APP_DIR / d).glob("*.*") if f.suffix in (".html", ".js") and f.name != "help.html")
+    screens += (APP_DIR / "views.py").read_text(encoding="utf-8")
+    for name in ("Add project", "Copy", "Save number", "Edit", "Mark as updated at CERT", "Re-verification", "All fixed, ready to close", "Close project", "Confirm and close", "Reopen for re-verification",
+                 "Register with CERT now", "Pending update to CERT", "Ready to close", "Add another representative", "Add another auditor", "Own dates", "Export to Excel", "Import from Excel",
+                 "Excel columns", "Short list", "Calendar", "History"):
+        assert f"<b>{name}</b>" in page and name in screens, name
+    assert 'href="/help"' in text(browser("vik").get("/overview"))

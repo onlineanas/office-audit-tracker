@@ -5,7 +5,7 @@
 {% set on = args.sort == key %}
 <th scope="col" class="c-{{ key }}"{% if on %} aria-sort="{{ 'ascending' if args.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ link(sort=key, dir='desc' if on and args.dir == 'asc' else 'asc') }}">{{ text }}{% if note %} <small>{{ note }}</small>{% endif %}{% if on %}<span aria-hidden="true"> {{ '↑' if args.dir == 'asc' else '↓' }}</span>{% endif %}</a></th>
 {% endmacro %}
-{% macro name(p) %}<a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ p.data.project_name|breakable }}</a>{% if p.unread %} <span class="skip">Unread</span>{% endif %}{% endmacro %}
+{% macro name(p, text) %}<a class="row" href="{{ url_for('main.project', pid=p.id) }}">{{ text|breakable }}</a>{% if p.unread %} <span class="skip">Unread</span>{% endif %}{% endmacro %}
 {% macro changed(p) %}<td class="when{{ ' recent' if p.updated_at >= recent }}" title="{{ p.updated_at|local }}">{{ p.updated_at|ago }}<small>{{ p.updated_name }}</small></td>{% endmacro %}
 {% block body %}
 <div class="head">
@@ -62,7 +62,7 @@
       <td class="num">{{ p.id }}</td>
       {% for f in model.sheet %}
       {% if f.key == 'project_name' %}
-      <th scope="row">{{ name(p) }}</th>
+      <th scope="row">{{ name(p, p.data.project_name) }}</th>
       {% else %}
       <td class="{{ f.type }}{{ ' changed' if f.key in p.to_upload }}">{% if f.key == 'ambak_audit_number' and not p.data.get(f.key) %}<span class="none">Not yet</span>{{ m.register(p) }}{% elif f.type == 'long' %}<div class="clip">{{ m.value(f, p.data.get(f.key)) }}</div>{% else %}{{ m.value(f, p.data.get(f.key)) }}{% endif %}</td>
       {% endif %}
@@ -83,7 +83,7 @@
     {% for p in rows %}
     <tr class="{{ model.colour(p, today()) }}{{ ' unread' if p.unread }}">
       <td class="num">{{ p.id }}</td>
-      <th scope="row">{{ name(p) }}<small>{{ p.data.project_code if p.data.project_code != model.by_key.project_code.get('none') }}</small></th>
+      <th scope="row">{{ name(p, model.title(p.data)) }}<small>{{ p.data.project_code if p.data.project_code != model.by_key.project_code.get('none') }}</small></th>
       <td>{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{{ p.data.ambak_audit_number or 'Not yet' }}{% if not p.data.ambak_audit_number %}{{ m.register(p) }}{% endif %}{% if p.to_upload %}<small class="warn">Pending update to CERT</small>{% endif %}{% endif %}</td>
       <td>{{ p.data.client_name }}</td>
       <td>{{ p.data.audit_type }}</td>

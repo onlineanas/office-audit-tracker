@@ -128,18 +128,24 @@ If the PC's name or IP address changes, run `new-certificate` (see [Admin comman
 | Auditor | Everything HR can, and registers with CERT: enters the AMBAK number and marks changes as updated. No users, fields or logs |
 | Others | View and export |
 
-Tell staff that activity is recorded. The sign-in page also says so.
+Tell staff that activity is recorded. The sign-in page also says so, and its **How to use the tracker** button opens a guide for everyone, with the steps, roles and colours.
 
 Date boxes follow the browser's language. If they show month first, set the browser's language to **English (India)**.
 
 ## Working with CERT
 
-1. **Add project**: HR or the auditor fills in what is known. Tick **Not assigned** when there is no PO number or project code. Choose whether the audit is planned or has started. A planned audit needs its expected start date, which cannot be in the past.
+1. **Add project**: HR or the auditor fills in what is known. Tick **Not assigned** when there is no PO number, project code or project name; a project without a name is listed under its client. Choose whether the audit is planned or has started. A planned audit needs its expected start date. Dates in the past are refused everywhere except in an Excel import; dates that were saved before stay.
 2. **Register with CERT now** on the auditor's overview lists projects whose start date has come. **Copy** puts a detail on the clipboard for the AMBAK portal. Then enter the number CERT issued. It cannot be used twice.
-3. **Re-verification**: open the project and choose it. Fill in the next version's auditors and start date, and the scope if it changed. The AMBAK number stays the same.
+3. **Re-verification**: open the project and choose it. Fill in the next version's type (first or follow-up audit), auditors and start date, and the scope if it changed. The AMBAK number stays the same.
 4. **Pending update to CERT** lists projects changed since the last update, with the old and new values. Update CERT, then choose **Mark as updated at CERT**. A change made after you opened the page stays marked.
 5. **All fixed, ready to close** tells the auditor that a project is finished.
 6. **Close project**: confirm the final scope and enter the certificate number. A later re-verification opens the project again.
+
+Several representatives or auditors share one cell of the office sheet. The tracker writes them like this and reads them back:
+
+- `1. Asha Rao, IT Head, asha@example.com` and `2. Ravi, Manager`, one per line
+- `Version 1 - Asha (Lead Auditor), Ravi (Auditor, 10-07-2026 to 12-07-2026)`. The dates are the auditor's own and may be left out
+- `Version 2 (First audit) - Tara`, only when the audit type is not the usual one for that version
 
 | Colour | Meaning |
 |---|---|
@@ -201,7 +207,7 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 | `session_idle_hours` | 8 | Sign out after this long without use |
 | `backup_time`, `backup_keep`, `backup_second_folder` | 13:00, 30, none | Backups |
 
-Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades. To let HR enter the AMBAK number and mark updates too, set `"managers_register"` to `true` in that copy.
+Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades. To let HR enter the AMBAK number and mark updates too, set `"managers_register"` to `true` in that copy. To accept past dates again, set `"no_past_dates"` to `"new"` (refused only for new projects and the start of a new follow-up) or `"never"` there.
 
 The app can also follow stages, planning dates and assigned testers. They are off because the office tracks that work elsewhere. To use them, fill `"stages"` in that copy, for example `["Proposal", "Testing", "Closed"]`, and remove `"hidden": true` from the date fields, or set `"assign_testers"` to `true`. The Tester role then lets assigned people update progress, report dates, overall status and remarks.
 
@@ -226,6 +232,8 @@ python -m pytest
 ```
 
 GitHub Actions runs the tests on Windows and Linux, tries each installer on a clean machine, and publishes a new setup file when `VERSION` in `app/config.py` changes.
+
+For a new release, read `app/templates/help.html` through and correct it, raise the version there and in `app/config.py`, and push to `main`. The tests fail while the guide has an older version.
 
 - [Test cases by requirement](docs/TEST-CASES.md)
 - [Security test report](docs/SECURITY.md)

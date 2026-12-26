@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}{{ p.data.project_name }}{% endblock %}
+{% block title %}{{ model.title(p.data) }}{% endblock %}
 {% block width %}wide{% endblock %}
 {% block body %}
 <p class="crumb"><a href="{{ url_for('main.projects') }}">All projects</a></p>
@@ -8,14 +8,14 @@
 {% set finished = p.data.overall_status == 'Completed' %}
 {% set reopen = url_for('main.edit_project', pid=p.id, reverify=1) %}
 <div class="head">
-  <div><h1>{{ p.data.project_name|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{% set look = model.colour(p, today()) %}<span class="state {{ look }}">{{ {'new': 'New, no AMBAK number yet', 'pending': 'Pending update to CERT', 'scheduled': 'Scheduled', 'closed': 'Closed'}.get(look, 'Ongoing') }}</span>{% endif %}{% for x in (p.data.project_code if p.data.project_code != model.by_key.project_code.get('none'), p.data.client_name, 'AMBAK ' ~ number if number) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
+  <div><h1>{{ model.title(p.data)|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{% set look = model.colour(p, today()) %}<span class="state {{ look }}">{{ {'new': 'New, no AMBAK number yet', 'pending': 'Pending update to CERT', 'scheduled': 'Scheduled', 'closed': 'Closed'}.get(look, 'Ongoing') }}</span>{% endif %}{% for x in (p.data.project_code if p.data.project_code != model.by_key.project_code.get('none'), p.data.client_name if model.title(p.data) != p.data.client_name else 'No project name', 'AMBAK ' ~ number if number) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
   <div class="actions">
     {% if allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id) }}">{{ m.icon('edit') }}{{ 'Edit' if is_manager() else 'Update status' }}</a>{% endif %}
     {% if is_manager() and allowed and number and not closed %}<a class="button" href="{{ reopen }}">Re-verification</a>{% endif %}
     {% if is_admin() %}<form method="post" action="{{ url_for('main.archive', pid=p.id, action='restore' if p.archived else 'archive') }}">{{ m.token() }}<button>{{ 'Restore' if p.archived else 'Archive' }}</button></form>{% endif %}
   </div>
 </div>
-{% if following %}<p class="flash">Next to {{ following[0] }}: <a href="{{ url_for('main.project', pid=following[1].id) }}">{{ following[1].data.project_name }}</a></p>{% endif %}
+{% if following %}<p class="flash">Next to {{ following[0] }}: <a href="{{ url_for('main.project', pid=following[1].id) }}">{{ model.title(following[1].data) }}</a></p>{% endif %}
 {% if p.archived %}<p class="flash note">This project is archived. Only admins can see it.</p>{% endif %}
 {% for n in notes %}<p class="flash note">Please check: {{ n }}</p>{% endfor %}
 {% if model.stages %}
@@ -65,7 +65,7 @@
       {% if has %}<div class="scroll"><table class="entry shown"><thead>
         <tr><th scope="col" rowspan="2">Version</th><th scope="col" rowspan="2">{{ m.heading(has[0]) }}</th><th scope="colgroup" colspan="2">{{ m.heading(has[1]) }}</th><th scope="col" rowspan="2">{{ m.heading(has[2]) }}</th></tr>
         <tr class="parts"><td>Start</td><td>Completion</td></tr></thead>
-        <tbody>{% for r in rows %}<tr><td>{{ r.no }}</td><td{% if 'auditor_names' in p.to_upload %} class="changed"{% endif %}><div class="pair"><span>{{ r.auditors or '–' }}</span>{% if r.auditors and may_register() and not closed and (not number or 'auditor_names' in p.to_upload) %}<button type="button" class="link copy" hidden aria-label="Copy the auditors of version {{ r.no }}">Copy</button>{% endif %}</div></td><td{% if 'auditing_period' in p.to_upload %} class="changed"{% endif %}>{{ r.start|day or '–' }}</td><td{% if 'auditing_period' in p.to_upload %} class="changed"{% endif %}>{{ r.end|day or '–' }}</td><td{% if 'report_status' in p.to_upload %} class="changed"{% endif %}>{{ r.report|day or '–' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+        <tbody>{% for r in rows %}<tr><td>{{ r.no }}<small>{{ r.kind }}</small></td><td{% if 'auditor_names' in p.to_upload %} class="changed"{% endif %}><div class="pair"><span class="lines">{% for who in entry.crew_lines(r.auditors) %}{{ who }}{{ '\n' if not loop.last }}{% else %}–{% endfor %}</span>{% if r.auditors and may_register() and not closed and (not number or 'auditor_names' in p.to_upload) %}<button type="button" class="link copy" hidden aria-label="Copy the auditors of version {{ r.no }}">Copy</button>{% endif %}</div></td><td{% if 'auditing_period' in p.to_upload %} class="changed"{% endif %}>{{ r.start|day or '–' }}</td><td{% if 'auditing_period' in p.to_upload %} class="changed"{% endif %}>{{ r.end|day or '–' }}</td><td{% if 'report_status' in p.to_upload %} class="changed"{% endif %}>{{ r.report|day or '–' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
     </section>
     {% endfor %}
   </div>

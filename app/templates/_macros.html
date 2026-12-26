@@ -56,12 +56,16 @@
 {% endcall %}
 {% endmacro %}
 
-{% macro person(f, who, errors, theirs) %}
+{% macro person(f, everyone, errors, theirs) %}
 {% call box(f, errors, theirs) %}
-  <div class="person">
+  <div class="people">
+  {% for who in everyone %}<div class="person">
     <input name="{{ f.key }}_name" value="{{ who.name }}" placeholder="Name" aria-label="Representative name" maxlength="120" autocomplete="off">
     <input name="{{ f.key }}_role" value="{{ who.role }}" placeholder="Role" aria-label="Representative role" maxlength="120" autocomplete="off">
     <input name="{{ f.key }}_email" type="email" value="{{ who.email }}" placeholder="Email" aria-label="Representative email" maxlength="200" autocomplete="off">
+    <button type="button" class="remove" aria-label="Remove this representative" hidden>×</button>
+  </div>{% endfor %}
+  <button type="button" class="link" id="add-person" hidden>Add another representative</button>
   </div>
 {% endcall %}
 {% endmacro %}
@@ -69,12 +73,13 @@
 {# the three version-wise columns as one row per version #}
 {% macro version_row(r, allowed, next=false) %}
 <tr{% if next %} class="next"{% endif %}>
-  <td>{% if 'auditor_names' in allowed %}<input class="no" name="v_no" value="{{ r.no }}" inputmode="numeric" aria-label="Version number" maxlength="3">{% else %}{{ r.no }}<input type="hidden" name="v_no" value="{{ r.no }}">{% endif %}</td>
-  <td>{% if 'auditor_names' in allowed %}<input name="v_auditors" value="{{ r.auditors }}" placeholder="Name, name" aria-label="Auditors"{% if next %} autofocus{% endif %} maxlength="300" autocomplete="off">{% else %}{{ r.auditors }}{% endif %}</td>
+  <td>{% if 'auditor_names' in allowed %}<div class="which"><input class="no" name="v_no" value="{{ r.no }}" inputmode="numeric" aria-label="Version number" maxlength="3">
+    <select name="v_kind" aria-label="Audit type">{% for k in entry.KINDS %}<option{% if k == (r.kind or entry.usual_kind(1 if r.no|string == '1' else 2)) %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></div>{% else %}{{ r.no }}<input type="hidden" name="v_no" value="{{ r.no }}">{% endif %}</td>
+  <td>{% if 'auditor_names' in allowed %}<input name="v_auditors" value="{{ r.auditors }}" placeholder="Name (Role), Name (Role)" aria-label="Auditors"{% if next %} autofocus{% endif %} maxlength="1500" autocomplete="off">{% else %}{{ r.auditors }}{% endif %}</td>
   {% for b, text in (('start', 'Start date'), ('end', 'Completion date')) %}
-  <td>{% if 'auditing_period' in allowed %}<input type="date" name="v_{{ b }}" value="{{ r[b] }}" aria-label="{{ text }}" min="1990-01-01" max="2100-12-31">{% else %}{{ r[b]|day }}{% endif %}</td>
+  <td>{% if 'auditing_period' in allowed %}<input type="date" name="v_{{ b }}" value="{{ r[b] }}" aria-label="{{ text }}" min="{{ least or '1990-01-01' }}" max="2100-12-31">{% else %}{{ r[b]|day }}{% endif %}</td>
   {% endfor %}
-  {% if 'report_status' in allowed %}<td><input type="date" name="v_report" value="{{ r.report }}" aria-label="Report date" min="1990-01-01" max="2100-12-31"></td>{% endif %}
+  {% if 'report_status' in allowed %}<td><input type="date" name="v_report" value="{{ r.report }}" aria-label="Report date" min="{{ least or '1990-01-01' }}" max="2100-12-31"></td>{% endif %}
 </tr>
 {% endmacro %}
 {% macro versions(fields, rows, allowed, errors, theirs, closed, again=false) %}
@@ -85,6 +90,8 @@
       <tr class="parts"><td></td><td></td><td>Start (expected start, if planned)</td><td>Completion</td>{% if 'report_status' in allowed %}<td></td>{% endif %}</tr></thead>
     <tbody>{% for r in rows %}{{ version_row(r, allowed, again and loop.last) }}{% endfor %}</tbody>
   </table></div>
+  <datalist id="auditor-names">{% for o in suggest.auditors %}<option value="{{ o }}"></option>{% endfor %}</datalist>
+  <datalist id="auditor-roles">{% for o in ('Lead Auditor', 'Auditor') %}<option value="{{ o }}"></option>{% endfor %}</datalist>
   {% if closed %}<small>This project is closed. To add a version, choose Reopen for re-verification on its page.</small>{% elif p and 'auditor_names' in allowed %}<button type="button" class="link" id="add-version" hidden>Add next version</button>{% endif %}
   {% for f in fields %}
   {% if errors.get(f.key) %}<p class="err">{{ errors[f.key] }}</p>{% endif %}
@@ -107,7 +114,7 @@
   {% elif f.type in ('long', 'versions') %}
   <textarea {{ aria|safe }} rows="{{ [3 if f.type == 'versions' else 2, value.count('\n') + 2]|max }}" maxlength="5000">{{ '\n' ~ value }}</textarea>
   {% elif f.type == 'date' %}
-  <input type="date" {{ aria|safe }} value="{{ value }}" min="1990-01-01" max="2100-12-31">
+  <input type="date" {{ aria|safe }} value="{{ value }}" min="{{ least or '1990-01-01' }}" max="2100-12-31">
   {% else %}
   <input type="text" {{ aria|safe }} value="{{ '' if f.none and value == f.none else value }}" maxlength="300" autocomplete="off"{% if k in suggest %} list="{{ k }}-list"{% endif %}{% if f.required %} required{% endif %}>
   {% if k in suggest %}<datalist id="{{ k }}-list">{% for o in suggest[k] %}<option value="{{ o }}"></option>{% endfor %}</datalist>{% endif %}

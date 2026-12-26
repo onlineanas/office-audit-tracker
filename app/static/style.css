@@ -50,7 +50,7 @@ code { font: .95em Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
 /* page widths */
 main { width: 100%; padding: 1.1rem 1.4rem 3rem; max-width: 1240px; margin-inline: auto; }
 main.wide { max-width: 1500px; }
-main.form { max-width: 1000px; }
+main.form { max-width: 1140px; }
 main.full { max-width: none; }
 main.narrow { max-width: 860px; }
 main.door { max-width: 27rem; }
@@ -315,14 +315,24 @@ legend { position: absolute; top: 1rem; left: 1.25rem; padding: 0; font-weight: 
 .checks label:has(:checked) { background: var(--tint); border-color: var(--accent); }
 .checks .other { flex: 1 1 10rem; }
 .checks:not(:has([value="Others"]:checked)) .other { display: none; }
-.person { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; width: 100%; }
-.person :last-child { grid-column: 1 / -1; }
+.person { display: grid; grid-template-columns: 1fr 1fr 1.4fr 2.2rem; gap: .5rem; width: 100%; margin-bottom: .5rem; }
+.remove { padding: 0; width: 2.2rem; min-width: 0; font-size: 1.1rem; line-height: 1; }
+.team .one { display: grid; grid-template-columns: 1fr 1fr 2.2rem; gap: .4rem; margin-bottom: .35rem; }
+.entry .team input:not([type=hidden]) { min-width: 0; }
+.team { min-width: 20rem; }
+.which { min-width: 10.6rem; }
+.team .link { justify-self: start; font-size: .9rem; }
+.own:not([hidden]) { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.own label { color: var(--soft); font-size: .84rem; }
+.lines { white-space: pre-line; }
+.which { display: grid; gap: .35rem; }
+.entry.shown td small { display: block; color: var(--soft); }
 .field .scroll { margin: 0 0 .4rem; }
 .entry { width: 100%; border-collapse: collapse; }
 .entry th { padding: .6rem .7rem .1rem; text-align: left; vertical-align: top; font-weight: 550; }
-.entry th:first-child { width: 5rem; }
-.entry th:nth-child(2) { width: 34%; }
-.entry td { padding: .35rem .7rem; }
+.entry th:first-child { width: 12rem; }
+.entry th:nth-child(2) { width: 38%; }
+.entry td { padding: .35rem .7rem; vertical-align: top; }
 .entry :is(th, td) + :is(th, td) { border-left: 1px solid var(--grid); }
 .entry tbody td { border-top: 1px solid var(--grid); }
 .versions .scroll { border-color: var(--grid); border-radius: 0; }
@@ -404,6 +414,10 @@ a.ev:hover { text-decoration: underline; }
   .sections .field { grid-template-columns: minmax(0, 1fr); padding: 0; }
   .sections .field > :is(label, .label) { grid-row: auto; border-right: 0; }
   .sections .field > :not(label, .label, [type=hidden]) { grid-column: 1; margin-inline: .85rem; }
+  .sections .field > :is(input:not([type=hidden]), select, textarea, .people) { width: calc(100% - 1.7rem); }
+  .person { grid-template-columns: 1fr 1fr; }
+  .person [type=email] { grid-column: 1; }
+  .person [type=email] + .remove { justify-self: end; }
   .menu:not(.me) > div { right: auto; left: 0; }
   .sheet :is(tbody th, .c-project_name) { min-width: 10rem; }
   .cal, .cal tbody, .cal tr, .cal td { display: block; height: auto; }
@@ -414,3 +428,15 @@ a.ev:hover { text-decoration: underline; }
 
 .said { display: block; color: var(--soft); font-size: .84rem; }
 .said:empty { display: none; }
+
+.guide { max-width: 60rem; }
+.outside .guide { width: min(60rem, 94vw); }
+.guide :is(h2) { margin-top: 2rem; scroll-margin-top: 4.5rem; }
+.guide li { margin-bottom: .5rem; max-width: 48rem; }
+.guide .process > li { margin-bottom: 1rem; }
+.guide .process span { color: var(--soft); }
+.guide .process p { margin: .15rem 0 0; }
+.contents { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; }
+dl.colours { display: block; }
+.colours div { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: .8rem; align-items: start; margin-bottom: .55rem; }
+.colours dd { margin: 0; max-width: 40rem; font-weight: 400; }

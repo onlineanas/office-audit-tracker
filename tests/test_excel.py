@@ -1,5 +1,6 @@
 """FR7 export and FR8 import, using made-up rows in the office's own template."""
 import io
+import json
 import zipfile
 from copy import copy
 from datetime import datetime, timedelta
@@ -234,3 +235,17 @@ def test_plain_export_is_the_office_template_and_nothing_else(browser, add):
     assert {k: v.width for k, v in a.column_dimensions.items()} == {k: v.width for k, v in b.column_dimensions.items()}
     assert (a.freeze_panes, a.merged_cells.ranges, a.sheet_view.zoomScale, a.page_setup.orientation, a.page_margins.left) == \
         (b.freeze_panes, b.merged_cells.ranges, b.sheet_view.zoomScale, b.page_setup.orientation, b.page_margins.left)
+
+
+def test_several_people_survive_export_and_import(browser, app, add, con):
+    """They share one cell of the office template."""
+    was = {"auditee_contact": "1. Asha Rao, IT Head, asha@example.com\n2. Ravi, Manager", "auditor_names": "Version 1 - Asha (Lead Auditor, 10-07-2026 to 12-07-2026), Ravi (Auditor)\nVersion 2 (First audit) - Tara",
+           "project_name": "Not assigned"}
+    add(**was)
+    b = browser("rita")
+    sheet = b.get("/export").data
+    con.execute("UPDATE projects SET data=json_set(data,'$.client_name','Other')")     # or the import would say that it is there already
+    r = upload(b, sheet)
+    b.post(r.location)
+    data = [json.loads(r[0]) for r in con.execute("SELECT data FROM projects ORDER BY id")]
+    assert len(data) == 2 and {k: data[1][k] for k in was} == was
