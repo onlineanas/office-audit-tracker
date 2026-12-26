@@ -49,6 +49,31 @@ jobs:
           Start-Process ($k.UninstallString -replace '"') '/VERYSILENT' -Wait
           foreach ($i in 1..30) { if (-not (Test-Path "$env:ProgramFiles\AuditTracker")) { break }; Start-Sleep 1 }
           if ((Test-Path "$env:ProgramFiles\AuditTracker") -or -not (Test-Path "$env:ProgramData\AuditTracker\tracker.db")) { exit 1 }
+      - name: Upgrade the last published version, with projects in it
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          $data = "$env:ProgramData\AuditTracker"
+          Remove-Item $data -Recurse -Force        # from the check above; this one starts from the old version
+          $old = gh release list --limit 100 --json tagName --jq '.[].tagName' | Where-Object { $_ -ne "v$env:VERSION" } | Select-Object -First 1
+          "Upgrading from $old to $env:VERSION"
+          gh release download $old --pattern AuditTracker-Setup.exe --dir old
+          if ($LASTEXITCODE) { exit 1 }
+          $p = Start-Process old\AuditTracker-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES' -Wait -PassThru
+          if ($p.ExitCode) { throw "The old setup ended with $($p.ExitCode)" }
+          $python = "$env:ProgramFiles\AuditTracker\runtime\python.exe"
+          $pw = (Select-String 'Password: (.+)' "$data\FIRST-LOGIN.txt").Matches[0].Groups[1].Value
+          cmd /c "`"$env:ProgramFiles\AuditTracker\tracker.bat`" demo"
+          if ($LASTEXITCODE) { exit 1 }
+          $port = (Get-Content "$data\config.json" -Raw | ConvertFrom-Json).port
+          & $python installers\check_install.py "https://localhost:$port" $pw
+          if ($LASTEXITCODE) { exit 1 }
+          & $python installers\check_upgrade.py before $data
+          if ($LASTEXITCODE) { exit 1 }
+          $p = Start-Process dist\AuditTracker-Setup.exe '/VERYSILENT /SUPPRESSMSGBOXES' -Wait -PassThru
+          Get-Content "$env:ProgramData\AuditTracker-install.log" -Tail 15
+          if ($p.ExitCode) { throw "Setup ended with $($p.ExitCode)" }
+          & $python installers\check_upgrade.py after $data "https://localhost:$port"
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v4
         with: {name: AuditTracker-Setup, path: dist/AuditTracker-Setup.exe, retention-days: 14}
       - name: Publish when this version is new
