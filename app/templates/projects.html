@@ -18,14 +18,14 @@
   </form>
   <div class="actions">
     {% if is_manager() %}<a class="button" href="{{ url_for('main.import_start') }}">{{ m.icon('import') }}Import</a>{% endif %}
-    <details class="menu">
+    {% if may_export() %}<details class="menu">
       <summary class="button">{{ m.icon('export') }}Export to Excel</summary>
       <div id="export-links">
         <a href="{{ url_for('main.export') }}">Every project, exactly the office format</a>
         <a data-filtered href="{{ link().replace('/projects', '/export', 1) }}">Only what is listed now, office format</a>
         <a href="{{ url_for('main.export', extra=1) }}">Every project, with row colours, added fields and last changes</a>
       </div>
-    </details>
+    </details>{% endif %}
   </div>
 </div>
 <div id="results">

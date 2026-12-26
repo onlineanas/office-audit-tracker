@@ -195,7 +195,7 @@ def test_ten_thousand_projects_stay_quick(app, browser, con, uid):
             model.add(con, boss, {"project_name": f"CLIENT{i % 300}/WEB/APP{i}", "client_name": f"Client {i % 300}", "project_code": f"P-{i}",
                                   "due_date": f"2026-{i % 12 + 1:02d}-{i % 28 + 1:02d}", "auditing_period": "Version 1 - 01-02-2026 to 09-02-2026"},
                       "", [uid["tara"]] if i % 3 == 0 else [])
-    v, took = browser("vik"), {}
+    v, took = browser("rita"), {}
     for url, limit in (("/overview", 3), ("/projects", 3), ("/projects?q=app9876", 3), ("/projects?view=new&sort=client_name", 3), ("/calendar?month=2026-03", 4), ("/export", 60)):
         t = time.time()
         assert v.get(url).status_code == 200

@@ -13,7 +13,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from .db import now, tx
 
 ROLES = {
-    "admin": "Admin", "manager": "HR", "auditor": "Auditor", "tester": "Tester", "viewer": "Others"}
+    "admin": "Admin", "manager": "HR", "auditor": "Auditor", "tester": "Tester", "viewer": "Viewer"}
 MANAGERS = ("admin", "manager", "auditor")       # may add and change projects
 
 
@@ -27,12 +27,16 @@ ROLE_HELP = {
     "manager": "HR team and project managers: add and edit projects, start re-verifications and close. Not the AMBAK number or CERT updates",
     "auditor": "The person who reports to CERT: everything HR can do, registers projects, enters the AMBAK number and marks changes as updated at CERT",
     "tester": "View and export; update status, report dates and remarks on own projects",
-    "viewer": "View and export only"}
+    "viewer": "View only"}
 MAX_FAILS, MAX_IP_FAILS, LOCK_SECONDS = 5, 30, 300
-MIN_PASSWORD, TEMP_DAYS = 12, 7
+TEMP_DAYS = 7
 ABSOLUTE_HOURS = 24
 COMMON = {"password", "passw0rd", "administrator", "welcome", "qwerty", "letmein", "changeme",
-          "audittracker", "1234567890", "0123456789", "iloveyou"}
+          "audittracker", "iloveyou", "admin", "adminadmin", "passpass", "pass", "abc", "abcd", "abcde", "abcdef", "abcdefg", "abcdefgh",
+          "asdfghjk", "asdfghjkl", "asdf", "qwert", "qwertyui", "qwertyuiop", "qwer", "zxcvbnm", "qazwsx", "qazwsxedc", "qweasd", "qweasdzxc", "qaz", "wsx",
+          "test", "testtest", "user", "login", "secret", "default", "monkey", "dragon", "football", "cricket", "sunshine", "princess", "superman", "batman",
+          "trustno", "whatever", "computer", "internet", "windows", "microsoft", "google", "office", "company", "india", "bharat", "krishna", "ganesh",
+          "mirox", "miroxindia", "certin", "ambak", "audit", "auditor", "tracker", "welcomehome", "helloworld", "hello"}
 _login_lock = threading.Lock()
 _dummy_hash = generate_password_hash(secrets.token_hex(16))
 
@@ -48,6 +52,10 @@ def is_admin():
 def may_register():
     """May register a project with CERT and enter its AMBAK number."""
     return g.user["role"] in ("admin", "auditor") or (is_manager() and current_app.config["MODEL"].managers_register)
+
+
+def may_export():
+    return g.user["role"] != "viewer" or current_app.config["CFG"]["viewers_export"]
 
 
 def role_required(*roles):
@@ -128,13 +136,17 @@ def check_form_token():
 
 # ---------- passwords ----------
 def password_problem(password, user_name=""):
-    if len(password) < MIN_PASSWORD:
-        return f"Use at least {MIN_PASSWORD} characters."
+    least = current_app.config["CFG"]["password_min"]
+    if len(password) < least:
+        return f"Use at least {least} characters."
     if len(password) > 200:
         return "Use 200 characters or fewer."
     low = password.casefold()
     stem = re.sub(r"[^a-z]", "", low)
-    if low in COMMON or stem in COMMON or len(set(low)) < 5:
+    plain = re.sub(r"[^a-z]", "", low.translate(str.maketrans("@430$!1", "aaeosii")))       # p@ssw0rd
+    if low.isdecimal():
+        return "Use letters too, not only digits."
+    if {low, stem, plain} & COMMON or len(set(low)) < 5:
         return "That password is too easy to guess."
     if user_name and user_name.casefold() in low:
         return "Do not include the username in the password."

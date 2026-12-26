@@ -3,14 +3,20 @@
 They are read from the project history and the activity log, which nobody can change. A person only marks entries
 as read or removes them from their own list.
 """
-from .db import tx
+from .db import NOT_A_VIEW, tx
 from .projects import AMBAK, NUMBER, mark_seen
 
-KINDS = {"projects": "Project updates", "cert": "CERT updates", "users": "Users and settings", "signins": "Sign-ins and errors"}
-PRIVATE = ("users", "signins")
-USERS = ("Added user", "Changed user", "Reset password", "Changed own password", "Added field", "Changed field", "Hid field",
+KINDS = {"projects": "Project updates", "cert": "CERT updates", "users": "Users and settings", "files": "Excel and backups",
+         "signins": "Sign-ins and errors"}
+PRIVATE = ("users", "files", "signins")
+USERS = ("Added user", "Changed user", "Reset password", "Changed own password", "Changed password rule", "Added field", "Changed field", "Hid field",
          "Showed field again", "Changed backup settings")
-SIGNINS = ("Signed in", "Sign-in failed", "Sign-in blocked", "Password change failed")
+FILES = ("Checked an import", "Exported to Excel", "Exported activity log", "Backed up", "Daily backup", "Downloaded a backup")
+# These are in the project history, with the values, or only tidy someone's own list. Every other event in the log is an entry.
+ELSEWHERE = ("Added project", "Edited project", "Moved project", "Archived project", "Restored project", "Closed project", "Entered AMBAK number",
+             "Marked as updated at CERT", "Marked as ready to close", "Marked all changes as seen", "Marked all notifications as read",
+             "Removed read notifications")
+ROUTINE = ("Signed in", "Signed out", "Daily backup")       # listed, but not counted as unread
 PAGE = 50
 
 
@@ -24,23 +30,24 @@ def _marks(names):
 
 
 def _entries(user, allowed, unread=False):
-    """(sql, params) for every entry of the allowed kinds. Imported projects are one entry, not one each."""
+    """(sql, params) for every entry of the allowed kinds and all of the person's own. Imported projects are one entry, not one each."""
     me, name, admin = user["id"], user["username"], user["role"] == "admin"
     sql = ("SELECT 'c' src, MAX(c.id) ref, MAX(c.at) at, c.project_id, c.version, "  # nosec B608
            "CASE WHEN MAX(c.action='uploaded' OR COALESCE(c.field,'') IN (?,?)) THEN 'cert' ELSE 'projects' END kind, "
-           "MAX(c.id) > MAX(?, COALESCE(MAX(s.change_id),0)) AND c.user_id!=? unread "
+           "MAX(c.id) > MAX(?, COALESCE(MAX(s.change_id),0)) AND c.user_id!=? unread, c.user_id=? own "
            "FROM changes c JOIN projects p ON p.id=c.project_id LEFT JOIN seen s ON s.project_id=c.project_id AND s.user_id=? "
            f"WHERE c.action!='imported' AND p.archived<=? {'AND c.id>?' if unread else ''} GROUP BY c.project_id, c.version ")
-    params = [NUMBER, AMBAK, user["baseline"], me, me, int(admin), *([user["baseline"]] if unread else [])]
-    sql += ("UNION ALL SELECT 'a', a.id, a.at, NULL, NULL, CASE WHEN a.event='Imported projects' THEN 'projects' "  # nosec B608
-            f"WHEN a.event IN ({_marks(USERS)}) AND a.outcome='ok' THEN 'users' ELSE 'signins' END, "
-            "a.id>? AND a.event!='Signed in' AND COALESCE(a.user_name,'')!=? COLLATE NOCASE "
-            f"FROM activity a WHERE {'a.id>? AND ' if unread else ''}(a.event='Imported projects'")
-    params += [*USERS, user["notice_base"], name, *([user["notice_base"]] if unread else [])]
-    if set(PRIVATE) <= set(allowed):
-        sql += (f" OR a.event IN ({_marks(USERS + SIGNINS)}) OR (a.outcome IN ('blocked','error') AND a.event!='Sign-in needed')")
-        params += [*USERS, *SIGNINS]
-    sql = ("SELECT e.*, n.gone IS NOT NULL touched, COALESCE(n.gone,0) gone FROM (" + sql + ")) e "  # nosec B608
+    params = [NUMBER, AMBAK, user["baseline"], me, me, me, int(admin), *([user["baseline"]] if unread else [])]
+    own = "COALESCE(a.user_name,'')=? COLLATE NOCASE"
+    everyone = set(PRIVATE) <= set(allowed)
+    sql += ("UNION ALL SELECT 'a', a.id, a.at, NULL, NULL, CASE WHEN a.event='Imported projects' THEN 'projects' WHEN a.outcome!='ok' THEN 'signins' "  # nosec B608
+            f"WHEN a.event IN ({_marks(USERS)}) THEN 'users' WHEN a.event IN ({_marks(FILES)}) THEN 'files' ELSE 'signins' END, "
+            f"a.id>? AND NOT (a.outcome='ok' AND a.event IN ({_marks(ROUTINE)})) AND NOT {own}, {own} "
+            f"FROM activity a WHERE {NOT_A_VIEW} AND NOT (a.outcome='ok' AND a.event IN ({_marks(ELSEWHERE)})) {'AND a.id>?' if unread else ''} "
+            f"{'' if everyone else 'AND (a.event=? OR ' + own + ')'}")
+    params += [*USERS, *FILES, user["notice_base"], *ROUTINE, name, name, *ELSEWHERE, *([user["notice_base"]] if unread else []),
+               *([] if everyone else ["Imported projects", name])]
+    sql = ("SELECT e.*, n.gone IS NOT NULL touched, COALESCE(n.gone,0) gone FROM (" + sql + ") e "  # nosec B608
            "LEFT JOIN notices n ON n.user_id=? AND n.src=e.src AND n.ref=e.ref")
     return sql, [*params, me]
 
@@ -52,13 +59,13 @@ def unread(con, user, allowed):
 
 
 def page(con, user, allowed, show, number):
-    """(entries, whether there are more). `show` is a kind, "unread", "removed" or empty."""
+    """(entries, whether there are more). `show` is a kind, "mine", "unread", "removed" or empty."""
     sql, params = _entries(user, allowed)
-    where = "gone=1" if show == "removed" else "gone=0 AND unread AND NOT touched" if show == "unread" else "gone=0"
+    where = "gone=1" if show == "removed" else "gone=0 AND unread AND NOT touched" if show == "unread" else "gone=0 AND own" if show == "mine" else "gone=0"
     if show in KINDS:
         where += " AND kind=?"
         params.append(show)
-    rows = con.execute(f"SELECT src, ref, at, project_id, version, kind, unread AND NOT touched unread FROM ({sql}) WHERE {where} "  # nosec B608  # nosemgrep: tainted-sql-string
+    rows = con.execute(f"SELECT src, ref, at, project_id, version, kind, own, unread AND NOT touched unread FROM ({sql}) WHERE {where} "  # nosec B608  # nosemgrep: tainted-sql-string
                        "ORDER BY at DESC, src DESC, ref DESC LIMIT ? OFFSET ?", [*params, PAGE + 1, (number - 1) * PAGE]).fetchall()
     return [_filled(con, dict(r), user["role"] == "admin") for r in rows[:PAGE]], len(rows) > PAGE
 
@@ -72,10 +79,11 @@ def _filled(con, e, admin):
         return e
     a = con.execute("SELECT a.event, a.outcome, a.detail, a.ip, a.browser, a.user_name, u.full_name FROM activity a "
                     "LEFT JOIN users u ON u.username=a.user_name WHERE a.id=?", (e["ref"],)).fetchone()
-    # Addresses, and names typed by someone who could not sign in, are for admins only.
-    e.update(event=a["event"], outcome=a["outcome"], who=a["full_name"] or (a["user_name"] if admin else None),
-             detail=a["detail"] if admin or e["kind"] != "signins" else None,
-             place=" · ".join(filter(None, (a["ip"], a["browser"]))) if admin and e["kind"] == "signins" else None)
+    # Addresses, and names typed by someone who could not sign in, are for admins and for the person's own entries.
+    full = admin or e["own"]
+    e.update(event=a["event"], outcome=a["outcome"], who=a["full_name"] or (a["user_name"] if full else None),
+             detail=a["detail"] if full or e["kind"] != "signins" else None,
+             place=" · ".join(filter(None, (a["ip"], a["browser"]))) if full and e["kind"] == "signins" else None)
     return e
 
 

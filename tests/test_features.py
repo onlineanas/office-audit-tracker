@@ -346,7 +346,7 @@ def test_changes_stay_marked_until_uploaded_to_cert(browser, add, con):
     m.post(f"/projects/{pid}/edit", {"version": "5", "client_name": "Changed while uploading"})
     assert browser("mona").post(f"/projects/{pid}/cert", {"version": "6"}).status_code == 403       # HR cannot clear the mark
     page = text(v.get(f"/projects/{pid}")).split('class="was"')[1].split("</table>")[0]
-    assert '<td data-head="At CERT">Acme Example Ltd</td><td data-head="Now" class="now">Changed while uploading</td>' in page       # old and new, before marking
+    assert '<td data-head="At CERT">Acme Example Ltd</td><td data-head="Now" class="now"><div class="pair"><span><mark>Changed while uploading</mark></span>' in page       # old and new, before marking
     m.post(f"/projects/{pid}/cert", {"version": "5"})           # the page showed version 5
     assert json.loads(con.execute("SELECT to_upload FROM projects").fetchone()[0]) == ["client_name"]
     m.post(f"/projects/{pid}/cert", {"version": "7"})
@@ -378,6 +378,30 @@ def test_the_auditor_reviews_corrects_and_marks(browser, add, con):
     m.post(f"/projects/{pid}/edit", {"version": "4", "audit_scope": "Third scope"})
     page = review(r)
     assert "Right scope" in page and "Wrong scope" not in page and "Rita" not in page       # only what came after the last update
+
+
+def test_only_the_changed_version_is_marked(browser, add):
+    from app import entry
+    old = "Version 1 - Asha\nVersion 2 - Ravi"
+    pid = add(ambak_audit_number="AUD1", auditor_names=old)
+    browser("mona").post(f"/projects/{pid}/edit", {"version": "1", "auditor_names": old + "\nVersion 3 - Tara (Auditor)"})
+    page = text(browser("rita").get(f"/projects/{pid}"))
+    assert re.findall(r"<mark>(.*?)</mark>", page) == ["Version 3 - Tara (Auditor)"]
+    assert page.count('<td class="changed">') == 1 and '<td class="changed"><div class="pair"><span class="lines">Tara' in page
+    assert entry.changed_versions({"auditor_names": old}, {"auditor_names": "Version 1 - Asha"}) == {"auditor_names": set()}
+    assert entry.changed_versions({"auditor_names": "free text"}, {"auditor_names": old}) == {"auditor_names": {1, 2}}
+    assert entry.lines_with_changes("a\nb", "a") == [("a", True)] and entry.lines_with_changes("a", None) == [("", True)]
+
+
+def test_the_newest_change_is_first_on_the_overview(browser, add, con):
+    ids = [add(project_name=f"P{i}", ambak_audit_number=f"AUD{i}") for i in range(3)]
+    m = browser("mona")
+    for n, i in enumerate((1, 2, 0)):
+        m.post(f"/projects/{ids[i]}/edit", {"version": "1", "client_name": "New"})
+        con.execute("UPDATE projects SET updated_at=? WHERE id=?", (f"2026-01-0{n + 1}T00:00:00Z", ids[i]))
+        con.commit()
+    queue = text(browser("rita").get("/overview")).split('class="queue to_update"')[1].split("</section>")[0]
+    assert re.findall(r">(P\d)<", queue) == ["P0", "P2", "P1"]
 
 
 def test_a_change_made_while_registering_stays_marked(browser, add, con):
@@ -973,6 +997,22 @@ def test_broken_settings_are_explained(tmp_path, name, content):
     (tmp_path / name).write_text(content)
     with pytest.raises(ConfigError, match=name):
         create_app(tmp_path)
+
+
+def test_the_shortest_password_is_a_setting(browser, app, folder):
+    boss, v = browser("boss"), browser("vik")
+    for easy in ("sevench", "28374651", "p@ssw0rd", "Admin123", "qwerty12", "Welcome1", "abcd1234", "Mirox2026"):
+        assert v.post("/password", {"old": PW, "new": easy, "again": easy}).status_code == 400, easy
+    assert "At least 8 characters" in text(v.get("/password"))
+    assert v.post("/password", {"old": PW, "new": "teal-ox7", "again": "teal-ox7"}).status_code == 302
+    for bad in ("7", "65", "", "x", "-9", "9999"):
+        assert "8 to 64" in text(boss.post("/users/password-rule", {"password_min": bad})), bad
+    boss.post("/users/password-rule", {"password_min": "14"})
+    assert json.loads((folder / "config.json").read_text())["password_min"] == 14
+    v = browser()
+    assert v.login("vik", "teal-ox7").status_code == 302                    # an existing password keeps working
+    assert v.post("/password", {"old": "teal-ox7", "new": "good-longer", "again": "good-longer"}).status_code == 400
+    assert "shortest password: 8 → 14" in text(boss.get("/notifications?show=users"))
 
 
 def test_password_rules(browser):

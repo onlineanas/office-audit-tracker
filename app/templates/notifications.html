@@ -5,7 +5,7 @@
 {% block body %}
 <div class="head"><h1>Notifications</h1><div class="actions">{{ act('read', 'all', 'Mark all as read') }}{{ act('remove', 'all', 'Remove all read') }}</div></div>
 <nav class="tabs" aria-label="Show">
-  {% for key, name in [('', 'All'), ('unread', 'Unread')] + kinds.items()|list + [('removed', 'Removed')] %}
+  {% for key, name in [('', 'All'), ('unread', 'Unread'), ('mine', 'My activity')] + kinds.items()|list + [('removed', 'Removed')] %}
   {% set n = unread.values()|sum if key == 'unread' else unread.get(key, 0) %}
   <a href="{{ url_for('main.notifications', show=key or None) }}"{% if show == key %} aria-current="true"{% endif %}>{{ name }}{% if n %} <b>{{ n }}</b>{% endif %}</a>
   {% endfor %}
@@ -15,7 +15,7 @@
   {% for e in entries %}
   <li class="{{ 'unread' if e.unread }}">
     <div>
-      <p>{% if e.unread %}<span class="tag">New</span> {% endif %}<span class="pill {{ e.kind }}{{ ' ' ~ e.outcome if e.outcome in ('failed', 'blocked', 'error') }}">{{ kinds[e.kind] }}</span> <time datetime="{{ e.at }}">{{ e.at|local }}</time></p>
+      <p>{% if e.unread %}<span class="tag">New</span> {% endif %}<span class="pill {{ e.kind }}{{ ' ' ~ e.outcome if e.outcome in ('failed', 'blocked', 'error') }}">{{ names[e.kind] }}</span> <time datetime="{{ e.at }}">{{ e.at|local }}</time></p>
       {% if e.src == 'c' %}
       <p><b>{{ e.who }}</b> {{ m.did(e.action) }}{% if e.action == 'changed' %} <a href="{{ url_for('main.project', pid=e.project_id) }}">{{ e.title|breakable }}</a>{% else %}: <a href="{{ url_for('main.project', pid=e.project_id) }}">{{ e.title|breakable }}</a>{% endif %}</p>
       {% if e.action == 'changed' %}<ul>{% for c in e['items'][:4] %}<li>{{ model.label(c.field) }}: {% if c.old %}<del>{{ model.show(c.field, c.old)|truncate(120) }}</del> {% endif %}<ins>{{ model.show(c.field, c.new)|truncate(120) or 'cleared' }}</ins></li>{% endfor %}{% if e['items']|length > 4 %}<li>and {{ e['items']|length - 4 }} more</li>{% endif %}</ul>{% endif %}

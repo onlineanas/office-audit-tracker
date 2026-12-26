@@ -152,7 +152,7 @@ def test_formulas_stay_text(browser, add):
     evil = '=HYPERLINK("http://evil.example","click")'
     add(project_name=evil, remarks="+1+1", client_name="@SUM(1)", auditee_name="-2+3")
     for q in ("", "?extra=1"):
-        wb = export(browser("vik"), q)
+        wb = export(browser("rita"), q)
         for ws in wb.worksheets:
             for row in ws.iter_rows():
                 for c in row:
@@ -164,7 +164,7 @@ def test_formulas_stay_text(browser, add):
 def test_export_follows_the_filter_and_adds_details(browser, add, uid):
     add(project_name="ONE", stage="Testing", testers=[uid["tara"]], due_date="2026-05-06")
     add(project_name="TWO")
-    v = browser("vik")
+    v = browser("rita")
     names = [r[5].value for r in export(v, "?q=one").worksheets[0].iter_rows(min_row=4, max_row=5)]
     assert names == ["ONE", None]
     ws = export(v, "?extra=1")["App details"]
@@ -209,7 +209,7 @@ def test_export_colours_closed_scheduled_and_changed(browser, add):
     add(project_name="PLANNED", audit_progress="Not Started", auditing_period=f"Version 1 - {start:%d-%m-%Y}")
     changed = add(project_name="CHANGED", ambak_audit_number="2")
     browser("rita").post(f"/projects/{changed}/edit", {"version": "1", "audit_scope": "https://new.example.com"})
-    ws, tpl = export(browser("vik"), "?extra=1").worksheets[0], openpyxl.load_workbook(TEMPLATE).active
+    ws, tpl = export(browser("rita"), "?extra=1").worksheets[0], openpyxl.load_workbook(TEMPLATE).active
     colours = [[ws.cell(r, c).fill.fgColor.rgb[-6:] if ws.cell(r, c).fill.fill_type else "" for c in (1, 6, 12, 22)] for r in range(4, 8)]
     assert colours == [["ECE2F8"] * 4, ["D3EDBF"] * 4, ["DCE8F8"] * 4, ["FFF9D6", "FFF9D6", "FFE27A", "FFF9D6"]]
     for r in range(4, 8):       # only the fill is new
@@ -222,8 +222,8 @@ def test_plain_export_is_the_office_template_and_nothing_else(browser, add):
     add(project_name="CLOSED", ambak_audit_number="1", ambak_status="Finalized", custom_1="INV-1", remarks="one\ntwo")
     changed = add(project_name="CHANGED", ambak_audit_number="2")
     browser("mona").post(f"/projects/{changed}/edit", {"version": "1", "audit_scope": "https://new.example.com"})
-    out, tpl = export(browser("vik")), openpyxl.load_workbook(TEMPLATE)
-    rich = [openpyxl.load_workbook(f, rich_text=True).worksheets[0]["H3"].value for f in (TEMPLATE, io.BytesIO(browser("vik").get("/export").data))]
+    out, tpl = export(browser("rita")), openpyxl.load_workbook(TEMPLATE)
+    rich = [openpyxl.load_workbook(f, rich_text=True).worksheets[0]["H3"].value for f in (TEMPLATE, io.BytesIO(browser("rita").get("/export").data))]
     assert len(rich[0]) == 2 and repr(rich[0]) == repr(rich[1])         # a heading that is bold only in its first line
     assert out.sheetnames == tpl.sheetnames
     a, b = out.worksheets[0], tpl.worksheets[0]

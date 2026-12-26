@@ -5,7 +5,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA = """
+# Page views are most of the activity log. The index on the rest keeps the notifications quick.
+NOT_A_VIEW = "event NOT IN ('Viewed page','Viewed project','Searched','Request','Sign-in needed')"
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS users(
   id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, full_name TEXT NOT NULL,
@@ -54,6 +56,7 @@ CREATE TABLE IF NOT EXISTS activity(
   outcome TEXT NOT NULL, detail TEXT, ip TEXT, method TEXT, path TEXT, status INTEGER,
   browser TEXT, user_agent TEXT, language TEXT, device_id TEXT);
 CREATE INDEX IF NOT EXISTS activity_at ON activity(at);
+CREATE INDEX IF NOT EXISTS activity_events ON activity(id) WHERE {NOT_A_VIEW};
 CREATE TRIGGER IF NOT EXISTS changes_no_update BEFORE UPDATE ON changes
   BEGIN SELECT RAISE(ABORT, 'change history is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS changes_no_delete BEFORE DELETE ON changes

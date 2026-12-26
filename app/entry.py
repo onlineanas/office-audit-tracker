@@ -70,6 +70,22 @@ def versions(values):
             for n in sorted({n for c in cols.values() for n in c})]
 
 
+def changed_versions(before, data):
+    """{column: {version numbers}} that differ from what CERT has. All of them where that cannot be told."""
+    out = {}
+    for key in set(before) & set(VERSIONS):
+        was, is_now = _column(key, before[key]), _column(key, data.get(key))
+        out[key] = {n for n in is_now if was is None or was.get(n) != is_now[n]} if is_now else set()
+    return out
+
+
+def lines_with_changes(old, new):
+    """[(line, whether it is new)] of a value. When lines only went away, everything counts as changed."""
+    lines, was = (new or "").split("\n"), set((old or "").split("\n"))
+    fresh = [line not in was for line in lines]
+    return list(zip(lines, fresh if any(fresh) else [True] * len(lines), strict=True))
+
+
 def _dmy(iso):
     return date.fromisoformat(iso).strftime("%d-%m-%Y")
 

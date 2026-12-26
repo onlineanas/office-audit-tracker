@@ -5,8 +5,8 @@ Version 1.0.2, tested 26 December 2026. The tests run with `python -m pytest`; t
 | Threat | Protection | How it was tested | Result |
 |---|---|---|---|
 | Unauthorised access | Sign-in on every page; the server checks the role on every request | Every page and action opened without signing in and with each lower role. A new page without a permission test fails the build | Pass |
-| Staff changing what they may not | The role Others changes nothing; HR cannot enter the AMBAK number or clear a change that CERT does not have; only admins reach users, fields and logs | Forged forms for forbidden actions and fields, for each role | Pass |
-| Password guessing | scrypt hashes; at least 12 characters; 5 failures lock the account for 5 minutes, 30 lock the address | Repeated wrong sign-ins, also from another address, and the time limit | Pass |
+| Staff changing what they may not | A viewer changes nothing and cannot export; HR cannot enter the AMBAK number or clear a change that CERT does not have; only admins reach users, fields and logs | Forged forms for forbidden actions and fields, for each role | Pass |
+| Password guessing | scrypt hashes; at least 8 characters, which an admin can raise; common passwords and digits alone refused; 5 failures lock the account for 5 minutes, 30 lock the address | Repeated wrong sign-ins, also from another address, and the time limit | Pass |
 | Finding valid usernames | Same answer for unknown and known names | Compared both answers | Pass |
 | Guide without sign-in | The page `How to use` is fixed text | Holds no client data, folder or version number; nothing else opens without signing in | Pass |
 | SQL injection | Values are bound, never pasted into SQL | Attack strings in sign-in, search, sort, filters, project fields and the log filter | Pass |

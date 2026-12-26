@@ -266,7 +266,9 @@ div.changed { background: var(--mark); }
 .was :is(th, td) { border: 1px solid var(--grid); padding: .4rem .7rem; text-align: left; vertical-align: top; white-space: pre-line; overflow-wrap: anywhere; }
 .was thead th { background: var(--head); }
 .was tbody th { font-weight: 500; }
-.was .now { background: var(--mark); font-weight: 550; }
+.was .now { font-weight: 550; }
+.was .now .pair { align-items: start; }
+.was mark { background: var(--mark); color: inherit; padding: .1rem .2rem; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .was th a { display: block; font-size: .88rem; }
 .was ol { list-style: none; margin: 0; padding: 0; white-space: normal; }
 .was li + li { margin-top: .4rem; }

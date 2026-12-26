@@ -128,6 +128,24 @@ def restore(folder: Path, source: Path, cfg: dict) -> Path:
     return safety
 
 
+def daily(folder: Path, cfg: dict):
+    """Back up, and write the result to the activity log so that admins see it."""
+    problem = "The backup could not be made. The reason is in logs/app.log."
+    try:
+        backup(folder, cfg)
+        con = db.connect(folder)
+        try:
+            problem = db.meta(con, "backup_problem") or ""
+        finally:
+            con.close()
+    finally:
+        con = db.connect(folder)
+        try:
+            con.execute("INSERT INTO activity(at,event,outcome,detail) VALUES(?,'Daily backup',?,?)", (db.now(), "error" if problem else "ok", problem))
+        finally:
+            con.close()
+
+
 def start_daily(folder: Path, cfg: dict):
     def loop():
         done = None
@@ -136,7 +154,7 @@ def start_daily(folder: Path, cfg: dict):
             if t.strftime("%H:%M") == cfg["backup_time"] and done != t.date():
                 done = t.date()
                 try:
-                    backup(folder, cfg)
+                    daily(folder, cfg)
                 except Exception:
                     log.exception("Daily backup failed")
             time.sleep(20)

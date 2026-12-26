@@ -127,7 +127,7 @@ If the PC's name or IP address changes, run `new-certificate` (see [Admin comman
 | Admin | Everything, including users, fields, archive, activity log and backups |
 | HR | Add, edit, import and export projects; start re-verifications; close. For the HR team and project managers |
 | Auditor | Everything HR can, and registers with CERT: enters the AMBAK number and marks changes as updated. No users, fields or logs |
-| Others | View and export |
+| Viewer | Look and search only. `viewers_export` lets this role export too |
 
 Tell staff that activity is recorded. The sign-in page also says so, and its **How to use the tracker** button opens a guide for everyone, with the steps, roles and colours.
 
@@ -206,7 +206,9 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 | `http_redirect_port` | 8080 | Sends `http://` visitors to the secure address; 0 turns it off |
 | `hostnames` | [] | Extra names or IPs for the certificate |
 | `session_idle_hours` | 8 | Sign out after this long without use |
-| `security_notices` | admin | Who sees users, sign-ins and errors under Notifications: `admin`, or `all`. IP addresses and the names typed in failed sign-ins stay with admins |
+| `password_min` | 8 | Shortest password someone may choose, 8 to 64. Also under **Users and roles** |
+| `viewers_export` | false | `true` lets the role Viewer export to Excel |
+| `security_notices` | admin | Who sees users, settings, exports, backups, sign-ins and errors of others under Notifications: `admin`, or `all`. IP addresses and the names typed in failed sign-ins stay with admins |
 | `backup_time`, `backup_keep`, `backup_second_folder` | 13:00, 30, none | Backups |
 
 Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades. To let HR enter the AMBAK number and mark updates too, set `"managers_register"` to `true` in that copy. To accept past dates again, set `"no_past_dates"` to `"new"` (refused only for new projects and the start of a new follow-up) or `"never"` there.

@@ -12,7 +12,7 @@ from pathlib import Path
 from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, send_file, url_for
 
 from . import auth, backup, entry, excel, notices
-from .auth import MANAGERS, is_admin, is_manager, may_register, role_required
+from .auth import MANAGERS, is_admin, is_manager, may_export, may_register, role_required
 from .config import save_config
 from .db import meta, now, set_meta, tx
 from .projects import AMBAK, FROM_CERT, NEW, NUMBER, Conflict, Duplicate, clean_text, mark_seen, tester_names
@@ -143,7 +143,7 @@ def password():
             auth.set_cookie(resp, auth.cookie_name(), auth.start_session(g.db, g.user["id"]))
             return resp
         log_event("Password change failed", error, "failed")
-    return render_template("password.html", error=error), 400 if error else 200
+    return render_template("password.html", error=error, least=current_app.config["CFG"]["password_min"]), 400 if error else 200
 
 
 # ---------- project list ----------
@@ -167,7 +167,7 @@ def overview():
                  ("to_update", "Changes waiting to be updated at CERT", "Open", "CERT has every change."),
                  ("scheduled", "Planned audits", "Open", "No audit is planned.")]
     counts = M().upload_counts(g.db, today)
-    rows = {v: M().search(g.db, g.user, {"view": v, "sort": "start", "dir": "asc"}, today, 6) for v, *_ in lists}
+    rows = {v: M().search(g.db, g.user, {"view": v, **({"sort": "updated"} if v == "to_update" else {"sort": "start", "dir": "asc"})}, today, 6) for v, *_ in lists}
     latest = g.db.execute(
         "SELECT c.project_id, c.user_name, c.action, MAX(c.at) at, GROUP_CONCAT(c.field) fields, json_extract(p.data,'$.project_name') project_name, json_extract(p.data,'$.client_name') client_name "
         "FROM (SELECT * FROM changes ORDER BY id DESC LIMIT 300) c JOIN projects p ON p.id=c.project_id WHERE p.archived=0 "
@@ -268,7 +268,7 @@ def notifications():
         if e["src"] == "c":
             e["title"] = M().title(json.loads(e["data"]))
     return render_template("notifications.html", entries=entries, more=more, page=number, show=show, kinds={k: notices.KINDS[k] for k in allowed},
-                           unread=notices.unread(g.db, g.user, allowed))
+                           names=notices.KINDS, unread=notices.unread(g.db, g.user, allowed))
 
 
 @bp.post("/notifications/<any(read, remove, restore):do>")
@@ -288,7 +288,7 @@ def notice_action(do):
     elif src not in ("a", "c") or not ref.isdecimal() or len(ref) > 15 or not notices.mark(g.db, g.user, my_kinds(), src, int(ref), do):
         abort(404)
     show = request.form.get("show", "")
-    return redirect(url_for("main.notifications", show=show if show in (*notices.KINDS, "unread", "removed") else None))
+    return redirect(url_for("main.notifications", show=show if show in (*notices.KINDS, "mine", "unread", "removed") else None))
 
 
 # ---------- one project ----------
@@ -416,11 +416,12 @@ def project(pid):
         if h["new"] and not h["field"]:
             first = json.loads(h["new"])
             h["first"] = [(k, first[k]) for k in ["stage", "testers", *[f["key"] for f in M().fields]] if first.get(k)]
+    before = M().changed_since(g.db, pid, p["cert_version"], p["data"])
     mark_seen(g.db, g.user["id"], pid)
     log_event("Viewed project", f"#{pid} {M().title(p['data'])}")
     return render_template("project.html", p=p, entry=entry, following=next_in_line(pid) if request.args.get("done") else None, history=history, fresh=fresh, allowed=editable(p), notes=notes(p["data"]),
                            missing=M().missing(p["data"]), follow_up=follow_up(p["data"]), rows=entry.versions(p["data"]),
-                           trail=trail, before=M().changed_since(g.db, pid, p["cert_version"], p["data"]))
+                           trail=trail, before=before, moved=entry.changed_versions(before, p["data"]))
 
 
 @bp.route("/projects/<int(max=2147483647):pid>/edit", methods=["GET", "POST"])
@@ -635,6 +636,9 @@ def calendar():
 # ---------- Excel ----------
 @bp.get("/export")
 def export():
+    if not may_export():
+        g.detail = "The role Viewer may not export"
+        abort(403)
     args = request.args.to_dict()
     if args.get("view") == "archived" and not is_admin():
         abort(403)
@@ -827,7 +831,7 @@ def users_page(error=None, shown=None):
     rows = g.db.execute("SELECT u.*, (SELECT COUNT(*) FROM project_testers t JOIN projects p ON p.id=t.project_id "
                         "WHERE t.user_id=u.id AND p.archived=0) AS n, (SELECT MAX(at) FROM activity a WHERE a.user_name=u.username "
                         "AND a.event='Signed in') AS last FROM users u ORDER BY u.active DESC, u.full_name COLLATE NOCASE").fetchall()
-    return render_template("users.html", rows=rows, error=error, shown=shown, help=auth.ROLE_HELP, roles=auth.roles, form=request.form), 400 if error else 200
+    return render_template("users.html", rows=rows, error=error, shown=shown, help=auth.ROLE_HELP, roles=auth.roles, form=request.form, least=current_app.config["CFG"]["password_min"]), 400 if error else 200
 
 
 @bp.post("/users/<int(max=2147483647):uid>/<any(save,reset):action>")
@@ -872,6 +876,21 @@ def user_action(uid, action):
              ("status", "active" if u["active"] else "disabled", "active" if active else "disabled")) if a != b]
     log_event("Changed user", f"{u['username']}: {', '.join(parts) or 'nothing changed'}")
     flash(f"{full} saved.")
+    return redirect(url_for("main.users"))
+
+
+@bp.post("/users/password-rule")
+@role_required("admin")
+def password_rule():
+    """How long a new password has to be. Existing passwords keep working."""
+    least, cfg = request.form.get("password_min", ""), current_app.config["CFG"]
+    if not least.isdecimal() or len(least) > 3 or not 8 <= int(least) <= 64:
+        return users_page("The shortest password can be 8 to 64 characters.")
+    before, changed = cfg["password_min"], {"password_min": int(least)}
+    save_config(current_app.config["FOLDER"], changed)
+    cfg.update(changed)
+    log_event("Changed password rule", f"shortest password: {before} → {least} characters")
+    flash(f"New passwords need at least {least} characters. Existing passwords keep working.")
     return redirect(url_for("main.users"))
 
 
@@ -1035,7 +1054,7 @@ def certificate():
 @bp.get("/help")
 def guide():
     """How to use the tracker. Open to everyone who can reach the sign-in page."""
-    return render_template("help.html", entry=entry, notice_kinds=notices.KINDS)
+    return render_template("help.html", entry=entry, least=current_app.config["CFG"]["password_min"], notice_kinds=notices.KINDS, viewers_export=current_app.config["CFG"]["viewers_export"])
 
 
 @bp.get("/favicon.ico")

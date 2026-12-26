@@ -65,19 +65,60 @@ def test_users_and_sign_ins_are_for_admins(browser, app, uid, con):
     mona_id = uid["mona"]
     boss.post(f"/users/{mona_id}/save", {"full_name": "Mona Test", "role": "auditor", "active": "1"})
     assert "role: manager → auditor" in entries(boss, "users")[0][1]
-    for kind in ("users", "signins"):
+    for kind in ("users", "files", "signins"):
         assert mona.get(f"/notifications?show={kind}").status_code == 403
-    page = text(mona.get("/notifications"))
+    vik = browser("vik")
+    page = text(vik.get("/notifications"))
     assert "Sign-in failed" not in page and "Changed user" not in page
     ref = con.execute("SELECT id FROM activity WHERE event='Changed user'").fetchone()[0]
     assert mona.post("/notifications/remove", {"entry": f"a-{ref}"}).status_code == 404
     # the office can open them to all, still without addresses
     app.config["CFG"]["security_notices"] = "all"
     try:
-        page = text(mona.get("/notifications"))
-        assert "Sign-in failed" in page and "Changed user" in page and "10.0.0.5" not in page
+        page = text(vik.get("/notifications?show=users")) + text(vik.get("/notifications?show=signins"))
+        failed = next(b for _, b in entries(vik, "signins") if "Sign-in failed" in b)
+        assert "Changed user" in page and "10.0.0.5" not in failed and "Wrong username" not in failed
     finally:
         app.config["CFG"]["security_notices"] = "admin"
+
+
+def test_my_activity(browser, add):
+    pid = add(project_name="Portal")
+    vik, mona = browser("vik"), browser("mona")
+    mona.post(f"/projects/{pid}/edit", {"version": "1", "client_name": "Newer"})
+    mona.get("/export")
+    browser().login("mona", "wrong password")
+    page = " ".join(b for _, b in entries(mona, "mine"))
+    for word in ("Newer", "Exported to Excel", "Signed in", "Sign-in failed", "10.0.0.5"):
+        assert word in page, word
+    assert "Vik" not in page and "Boss" not in page
+    page = " ".join(b for _, b in entries(vik, "mine"))
+    assert "Signed in" in page and "Mona" not in page and "Newer" not in page
+    seen = " ".join(b for _, b in entries(vik))
+    assert "Newer" in seen and "Exported to Excel" not in seen and "Mona Test · " not in seen
+
+
+def test_every_kind_of_event_reaches_an_admin(browser, app, folder, con, monkeypatch):
+    """Whatever the app writes to the log is an entry, unless it is a page view or already in the project history."""
+    from app import backup, notices
+    from app.config import APP_DIR
+    source = (APP_DIR / "views.py").read_text(encoding="utf-8") + (APP_DIR / "backup.py").read_text(encoding="utf-8")
+    events = set(re.findall(r'log_event\("([^"]+)"', source)) - {"Viewed project", "Searched"}
+    con.executemany("INSERT INTO activity(at,user_name,event,outcome) VALUES('2030-01-01T00:00:00Z','mona',?,'ok')", [(e,) for e in events])
+    con.commit()
+    boss = browser("boss")
+    shown = " ".join(b for _, b in entries(boss) + entries(boss, "files") + entries(boss, "users"))
+    missing = {e for e in events if f"<b>{e}</b>" not in shown}
+    assert missing == events & set(notices.ELSEWHERE)
+    backup.daily(folder, app.config["CFG"])
+    monkeypatch.setattr(backup, "backup", lambda *a: 1 / 0)
+    try:
+        backup.daily(folder, app.config["CFG"])
+    except ZeroDivisionError:
+        pass
+    n = count(boss)
+    assert "Daily backup" in entries(boss, "files")[0][1] or "Daily backup" in " ".join(b for _, b in entries(boss, "files"))
+    assert any(new and "Daily backup" in b and "could not be made" in b for new, b in entries(boss, "signins")) and n
 
 
 def test_an_import_is_one_entry_and_archived_projects_are_hidden(browser, add, con):

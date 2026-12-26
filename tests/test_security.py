@@ -12,7 +12,7 @@ ADMIN = ["/activity", "/activity/export", "/users", "/fields", "/system"]
 STAFF = ["/import", "/projects/new"]
 ALL = ["/overview", "/notifications", "/projects", "/calendar", "/export", "/projects/1", "/password"]
 POSTS = {"/projects/new": "manager", "/import": "manager", "/import/abc": "manager", "/projects/1/archive": "admin", "/projects/1/restore": "admin",
-         "/users": "admin", "/users/1/save": "admin", "/users/1/reset": "admin", "/fields": "admin", "/fields/1/save": "admin",
+         "/users": "admin", "/users/1/save": "admin", "/users/1/reset": "admin", "/users/password-rule": "admin", "/fields": "admin", "/fields/1/save": "admin",
          "/fields/1/hide": "admin", "/system/backup": "admin", "/system/download": "admin", "/system/settings": "admin"}
 
 
@@ -63,7 +63,18 @@ def test_who_may_change_a_project(browser, add, uid, con, name, own, other):
         assert b.post(f"/projects/{pid}/edit", {"version": "2", "remarks": "changed"}).status_code == expected
         row = con.execute("SELECT stage,data FROM projects WHERE id=?", (pid,)).fetchone()
         assert (row["stage"] == "Testing" and "changed" in row["data"]) == (expected == 302)
-        assert b.get(f"/projects/{pid}").status_code == b.get("/export").status_code == 200
+        assert b.get(f"/projects/{pid}").status_code == 200 and b.get("/export").status_code == (403 if name == "vik" else 200)
+
+
+def test_a_viewer_only_looks(browser, app, add):
+    pid, v = add(), browser("vik")
+    page = text(v.get("/projects")) + text(v.get(f"/projects/{pid}")) + text(v.get("/overview"))
+    for word in ("Export to Excel", "Import", "Add project", ">Edit", "Re-verification", "Correct"):
+        assert word not in page, word
+    for url in ("/export", "/export?extra=1", "/import", "/projects/new", f"/projects/{pid}/edit"):
+        assert v.get(url).status_code == 403, url
+    app.config["CFG"]["viewers_export"] = True
+    assert v.get("/export").status_code == 200 and "Export to Excel" in text(v.get("/projects"))
 
 
 def test_unknown_role_or_field_cannot_be_slipped_in(browser, add, con):
