@@ -28,6 +28,8 @@
   </nav>
   {% if here != 'main.projects' %}<form class="search" role="search" action="{{ url_for('main.projects') }}"><span class="find">{{ m.icon('search') }}<input type="search" name="q" placeholder="Search any project" aria-label="Search any project" maxlength="200"></span></form>{% endif %}
   {% if is_manager() and here != 'main.new_project' %}<a class="button main add" href="{{ url_for('main.new_project') }}">{{ m.icon('plus') }}Add project</a>{% endif %}
+  {% set waiting = unread_notices() %}
+  <a class="bell" href="{{ url_for('main.notifications') }}" aria-label="Notifications{{ ', ' ~ waiting ~ ' unread' if waiting }}"{% if here == 'main.notifications' %} aria-current="page"{% endif %} title="Notifications">{{ m.icon('bell') }}{% if waiting %}<b>{{ waiting if waiting < 100 else '99+' }}</b>{% endif %}</a>
   <details class="menu me">
     <summary><span class="face" aria-hidden="true">{% for w in g.user.full_name.split()[:2] %}{{ w[0]|upper }}{% endfor %}</span><span>{{ g.user.full_name }}<small>{{ ROLES[g.user.role] }}</small></span></summary>
     <div>

@@ -156,7 +156,7 @@ def create_user(con, username, full_name, role, password=None, expires=True):
     password = password or temp_password()
     baseline = con.execute("SELECT COALESCE(MAX(id),0) FROM changes").fetchone()[0]
     cur = con.execute(
-        "INSERT INTO users(username,full_name,role,password_hash,created_at,baseline,temp_until) VALUES(?,?,?,?,?,?,?)",
+        "INSERT INTO users(username,full_name,role,password_hash,created_at,baseline,temp_until,notice_base) VALUES(?,?,?,?,?,?,?,(SELECT COALESCE(MAX(id),0) FROM activity))",
         (username, full_name, role, generate_password_hash(password), now(), baseline,
          time.time() + TEMP_DAYS * 86400 if expires else None))
     return cur.lastrowid, password

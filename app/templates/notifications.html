@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block title %}Notifications{% endblock %}
+{% block width %}form{% endblock %}
+{% macro act(do, entry, text, label='') %}<form method="post" action="{{ url_for('main.notice_action', do=do) }}">{{ m.token() }}<input type="hidden" name="entry" value="{{ entry }}"><input type="hidden" name="show" value="{{ show }}"><button class="{{ 'link' if label }}"{% if label %} aria-label="{{ text }}: {{ label }}"{% endif %}>{{ text }}</button></form>{% endmacro %}
+{% block body %}
+<div class="head"><h1>Notifications</h1><div class="actions">{{ act('read', 'all', 'Mark all as read') }}{{ act('remove', 'all', 'Remove all read') }}</div></div>
+<nav class="tabs" aria-label="Show">
+  {% for key, name in [('', 'All'), ('unread', 'Unread')] + kinds.items()|list + [('removed', 'Removed')] %}
+  {% set n = unread.values()|sum if key == 'unread' else unread.get(key, 0) %}
+  <a href="{{ url_for('main.notifications', show=key or None) }}"{% if show == key %} aria-current="true"{% endif %}>{{ name }}{% if n %} <b>{{ n }}</b>{% endif %}</a>
+  {% endfor %}
+</nav>
+{% if entries %}
+<ol class="notices">
+  {% for e in entries %}
+  <li class="{{ 'unread' if e.unread }}">
+    <div>
+      <p>{% if e.unread %}<span class="tag">New</span> {% endif %}<span class="pill {{ e.kind }}{{ ' ' ~ e.outcome if e.outcome in ('failed', 'blocked', 'error') }}">{{ kinds[e.kind] }}</span> <time datetime="{{ e.at }}">{{ e.at|local }}</time></p>
+      {% if e.src == 'c' %}
+      <p><b>{{ e.who }}</b> {{ m.did(e.action) }}{% if e.action == 'changed' %} <a href="{{ url_for('main.project', pid=e.project_id) }}">{{ e.title|breakable }}</a>{% else %}: <a href="{{ url_for('main.project', pid=e.project_id) }}">{{ e.title|breakable }}</a>{% endif %}</p>
+      {% if e.action == 'changed' %}<ul>{% for c in e['items'][:4] %}<li>{{ model.label(c.field) }}: {% if c.old %}<del>{{ model.show(c.field, c.old)|truncate(120) }}</del> {% endif %}<ins>{{ model.show(c.field, c.new)|truncate(120) or 'cleared' }}</ins></li>{% endfor %}{% if e['items']|length > 4 %}<li>and {{ e['items']|length - 4 }} more</li>{% endif %}</ul>{% endif %}
+      {% else %}
+      <p><b>{{ e.event }}</b>{% if e.who %} · {{ e.who }}{% endif %}</p>
+      {% if e.detail or e.place %}<p class="quiet">{{ e.detail or '' }}{% if e.detail and e.place %} · {% endif %}{{ e.place or '' }}</p>{% endif %}
+      {% endif %}
+    </div>
+    {% set id = e.src ~ '-' ~ e.ref %}{% set about = (e.title if e.src == 'c' else e.event) ~ ', ' ~ e.at|local %}
+    <div class="do">{% if show == 'removed' %}{{ act('restore', id, 'Put back', about) }}{% else %}{% if e.unread %}{{ act('read', id, 'Mark as read', about) }}{% endif %}{{ act('remove', id, 'Remove', about) }}{% endif %}</div>
+  </li>
+  {% endfor %}
+</ol>
+<div class="foot"><p>Page {{ page }}</p><nav aria-label="Pages">{% if page > 1 %}<a class="button" href="{{ url_for('main.notifications', show=show or None, page=page-1) }}">Newer</a>{% endif %}{% if more %}<a class="button" href="{{ url_for('main.notifications', show=show or None, page=page+1) }}">Older</a>{% endif %}</nav></div>
+{% else %}<div class="empty"><h2>{{ 'Nothing is removed' if show == 'removed' else 'Nothing new' if show == 'unread' else 'Nothing here yet' }}</h2></div>{% endif %}
+<p class="quiet">Removing an entry only tidies your own list. The project history{{ ' and the activity log keep' if is_admin() else ' keeps' }} everything.</p>
+{% endblock %}

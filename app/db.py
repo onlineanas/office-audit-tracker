@@ -44,6 +44,9 @@ CREATE TABLE IF NOT EXISTS custom_fields(
 CREATE TABLE IF NOT EXISTS seen(
   user_id INTEGER NOT NULL, project_id INTEGER NOT NULL, change_id INTEGER NOT NULL,
   PRIMARY KEY(user_id, project_id));
+CREATE TABLE IF NOT EXISTS notices(
+  user_id INTEGER NOT NULL, src TEXT NOT NULL, ref INTEGER NOT NULL, gone INTEGER NOT NULL,
+  PRIMARY KEY(user_id, src, ref)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS imports(
   id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, created_at REAL NOT NULL, payload TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS activity(
@@ -121,6 +124,9 @@ def init(folder: Path) -> None:
         allow_auditor_role(con)
         if "temp_until" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:     # added in 1.0.1
             con.execute("ALTER TABLE users ADD COLUMN temp_until REAL")
+        if "notice_base" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:    # added in 1.0.3
+            con.execute("ALTER TABLE users ADD COLUMN notice_base INTEGER NOT NULL DEFAULT 0")   # last activity entry read
+            con.execute("UPDATE users SET notice_base=(SELECT COALESCE(MAX(id),0) FROM activity)")
         if "cert_version" not in {r["name"] for r in con.execute("PRAGMA table_info(projects)")}:  # added in 1.0.1
             con.execute("ALTER TABLE projects ADD COLUMN cert_version INTEGER")         # version last uploaded to CERT
             con.execute("ALTER TABLE projects ADD COLUMN to_upload TEXT NOT NULL DEFAULT '[]'")    # fields changed since then

@@ -26,6 +26,7 @@ Each requirement from the specification, what is checked, and the automated test
 | 1.0.2 | Several auditors per version | Name, role, own dates and audit type; a change waits for CERT; kept in export and import | `test_auditors_with_roles_and_the_audit_type` `test_an_auditors_own_time_goes_to_cert` `test_several_people_survive_export_and_import` |
 | 1.0.2 | Guide on the sign-in page | Open without signing in, holds no client data or version, names every role and only buttons that exist | `test_the_guide_is_open_to_all_and_up_to_date` |
 | 1.0.2 | Review and correct before CERT | Old value, new value, who and when for each change; Correct opens that detail and returns to the review; both values stay in the history | `test_the_auditor_reviews_corrects_and_marks` |
+| 1.0.3 | Notifications | Sorted by kind; users and sign-ins for admins only; reading or removing changes only the own list, never the log | `test_users_and_sign_ins_are_for_admins` `test_removing_changes_only_the_own_list` `test_changes_by_others_are_counted_until_read` |
 | CERT | Planned or started | A new project needs one of them; started without a date gives a reminder | `test_a_new_project_is_planned_or_started` |
 | CERT | Each state is counted once | The four tiles add up to all projects; the certificate does not mark a row as pending | `test_the_certificate_and_a_closed_project_with_changes` |
 | CERT | Wording fits the role | Only who may register is told to enter the AMBAK number | `test_who_registers_is_told_so` |

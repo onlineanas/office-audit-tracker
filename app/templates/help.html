@@ -1,6 +1,6 @@
 {# Anyone can open this page without signing in: no client data, passwords or details of the server.
    Read it through for every release, correct what changed, then raise the number. A test compares it with the app's version.
-   Checked for version 1.0.2 #}
+   Checked for version 1.0.3 #}
 {% extends 'base.html' %}
 {% block title %}How to use{% endblock %}
 {% block width %}guide{% endblock %}
@@ -73,6 +73,7 @@
   <li><b>Search</b> looks in every column: name, client, auditor, AMBAK number, address. Press <kbd>/</kbd> to jump to it.</li>
   <li>The tabs on <b>All projects</b> show one group, such as Pending update or Closed. <b>Excel columns</b> shows the whole sheet and <b>Short list</b> the main details.</li>
   <li><b>Calendar</b> shows the dates of each audit and when to register.</li>
+  <li><b>Notifications</b>, the bell at the top, lists what happened: <b>{{ notice_kinds.projects }}</b> and <b>{{ notice_kinds.cert }}</b>, each with who, what and when. Admins also see <b>{{ notice_kinds.users }}</b> and <b>{{ notice_kinds.signins }}</b>. The number counts what others did and you have not read. <b>Mark as read</b> and <b>Remove</b> change only your own list. <b>Removed</b> has what you took out, with <b>Put back</b>.</li>
   <li>Each project has its <b>History</b>: who changed what and when, with the old and the new value.</li>
 </ul>
 

@@ -1002,6 +1002,6 @@ def test_the_guide_is_open_to_all_and_up_to_date(browser, app, add):
     screens += (APP_DIR / "views.py").read_text(encoding="utf-8")
     for name in ("Add project", "Copy", "Save number", "Edit", "Review changes", "Correct", "Mark as updated at CERT", "Re-verification", "All fixed, ready to close", "Close project", "Confirm and close", "Reopen for re-verification",
                  "Register with CERT now", "Pending update to CERT", "Ready to close", "Add another representative", "Add another auditor", "Own dates", "Export to Excel", "Import from Excel",
-                 "Excel columns", "Short list", "Calendar", "History"):
+                 "Excel columns", "Short list", "Calendar", "History", "Notifications", "Mark as read", "Remove", "Removed", "Put back"):
         assert f"<b>{name}</b>" in page and name in screens, name
     assert 'href="/help"' in text(browser("vik").get("/overview"))

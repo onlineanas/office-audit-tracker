@@ -11,7 +11,7 @@ from pathlib import Path
 
 from flask import Blueprint, abort, current_app, flash, g, make_response, redirect, render_template, request, send_file, url_for
 
-from . import auth, backup, entry, excel
+from . import auth, backup, entry, excel, notices
 from .auth import MANAGERS, is_admin, is_manager, may_register, role_required
 from .config import save_config
 from .db import meta, now, set_meta, tx
@@ -244,6 +244,51 @@ def all_seen():
     mark_seen(g.db, g.user["id"])
     log_event("Marked all changes as seen")
     return redirect(url_for("main.projects"))
+
+
+# ---------- notifications ----------
+def my_kinds():
+    return notices.kinds(g.user, current_app.config["CFG"])
+
+
+@bp.app_context_processor
+def notice_count():
+    return {"unread_notices": lambda: sum(notices.unread(g.db, g.user, my_kinds()).values())}
+
+
+@bp.get("/notifications")
+def notifications():
+    allowed, show = my_kinds(), request.args.get("show", "")
+    if show in notices.PRIVATE and show not in allowed:
+        abort(403)
+    number = request.args.get("page", "")
+    number = max(1, int(number)) if number.isdecimal() and len(number) < 7 else 1
+    entries, more = notices.page(g.db, g.user, allowed, show, number)
+    for e in entries:
+        if e["src"] == "c":
+            e["title"] = M().title(json.loads(e["data"]))
+    return render_template("notifications.html", entries=entries, more=more, page=number, show=show, kinds={k: notices.KINDS[k] for k in allowed},
+                           unread=notices.unread(g.db, g.user, allowed))
+
+
+@bp.post("/notifications/<any(read, remove, restore):do>")
+def notice_action(do):
+    """Only this person's own list changes. The log and the project history stay as they are."""
+    src, _, ref = request.form.get("entry", "").partition("-")
+    if src == "all":
+        if do == "read":
+            notices.all_read(g.db, g.user)
+            flash("Everything is marked as read.")
+        elif do == "remove":
+            notices.remove_read(g.db, g.user, my_kinds())
+            flash("Everything you have read is removed from your list. It is still under Removed, and in the history.")
+        else:
+            abort(400)
+        log_event({"read": "Marked all notifications as read", "remove": "Removed read notifications"}[do])
+    elif src not in ("a", "c") or not ref.isdecimal() or len(ref) > 15 or not notices.mark(g.db, g.user, my_kinds(), src, int(ref), do):
+        abort(404)
+    show = request.form.get("show", "")
+    return redirect(url_for("main.notifications", show=show if show in (*notices.KINDS, "unread", "removed") else None))
 
 
 # ---------- one project ----------
@@ -990,7 +1035,7 @@ def certificate():
 @bp.get("/help")
 def guide():
     """How to use the tracker. Open to everyone who can reach the sign-in page."""
-    return render_template("help.html", entry=entry)
+    return render_template("help.html", entry=entry, notice_kinds=notices.KINDS)
 
 
 @bp.get("/favicon.ico")

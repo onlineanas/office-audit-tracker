@@ -10,7 +10,7 @@ from app import auth
 
 ADMIN = ["/activity", "/activity/export", "/users", "/fields", "/system"]
 STAFF = ["/import", "/projects/new"]
-ALL = ["/overview", "/projects", "/calendar", "/export", "/projects/1", "/password"]
+ALL = ["/overview", "/notifications", "/projects", "/calendar", "/export", "/projects/1", "/password"]
 POSTS = {"/projects/new": "manager", "/import": "manager", "/import/abc": "manager", "/projects/1/archive": "admin", "/projects/1/restore": "admin",
          "/users": "admin", "/users/1/save": "admin", "/users/1/reset": "admin", "/fields": "admin", "/fields/1/save": "admin",
          "/fields/1/hide": "admin", "/system/backup": "admin", "/system/download": "admin", "/system/settings": "admin"}
@@ -26,14 +26,14 @@ def test_nothing_opens_without_signing_in(browser, add, con):
     seen = con.execute("SELECT COUNT(*) FROM activity").fetchone()[0]
     assert b.get("/favicon.ico").status_code == 200 and con.execute("SELECT COUNT(*) FROM activity").fetchone()[0] == seen
     token = b.token("/login")
-    for url in [*POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/1/cert", "/projects/seen", "/logout"]:
+    for url in [*POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/1/cert", "/projects/seen", "/notifications/read", "/logout"]:
         assert "/login" in b.post(url, token=token).location, url
     assert con.execute("SELECT COUNT(*) FROM activity WHERE outcome='blocked' AND event='Sign-in needed'").fetchone()[0] >= 20
 
 
 def test_every_route_is_covered_by_a_check(app):
     """A new page must be listed here, so nobody forgets its permission test."""
-    known = {re.sub(r"\d+|abc", "#", u) for u in [*ALL, *STAFF, *ADMIN, *POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/1/cert", "/projects/seen",
+    known = {re.sub(r"\d+|abc", "#", u) for u in [*ALL, *STAFF, *ADMIN, *POSTS, "/projects/1/edit", "/projects/1/stage", "/projects/1/cert", "/projects/seen", "/notifications/read",
              "/logout", "/", "/login", "/certificate", "/healthz", "/favicon.ico", "/help"]}
     rules = {re.sub(r"<any\((.+?)\):\w+>", lambda m: m[1].split(",")[0], r.rule) for r in app.url_map.iter_rules() if r.endpoint != "static"}
     assert {re.sub(r"<.+?>", "#", r) for r in rules} <= known

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 
 DEFAULTS = {
     "host": "0.0.0.0",              # listen on the whole office network  # nosec B104
@@ -18,6 +18,7 @@ DEFAULTS = {
     "backup_time": "13:00",         # daily, in this computer's time
     "backup_keep": 30,
     "backup_second_folder": "",     # e.g. "E:\\TrackerBackups" or a network drive
+    "security_notices": "admin",    # who sees users, sign-ins and errors in the notifications: "admin" or "all"
 }
 
 FIELD_TYPES = {"text", "long", "date", "choice", "suggest", "versions"}
@@ -54,6 +55,8 @@ def load_config(folder: Path) -> dict:
     cfg = {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(cfg["backup_time"])):
         raise ConfigError('config.json: backup_time must look like "13:00"')
+    if cfg["security_notices"] not in ("admin", "all"):
+        raise ConfigError('config.json: security_notices must be "admin" or "all"')
     for key, low, high in (("port", 1, 65535), ("http_redirect_port", 0, 65535),
                            ("session_idle_hours", 1, 72), ("backup_keep", 1, 3650)):
         if type(cfg[key]) is not int or not low <= cfg[key] <= high:

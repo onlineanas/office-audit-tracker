@@ -12,6 +12,7 @@ A web app that replaces the Excel audit tracker. It runs on one office PC, and e
 - Shows the 22 columns of the office sheet as a bordered table, in the same order and wording, with coloured rows
 - Keeps auditors, dates and report date for each audit version, and starts the next one for a re-verification
 - Keeps a changed project highlighted until the auditor marks it as updated at CERT
+- Notifications sorted by project updates, CERT updates, users and sign-ins; each person tidies only their own list
 - Exports to the office's own Excel template with nothing added; colours and added fields come as a separate export
 - Imports the existing Excel file, or cells pasted from Excel, and shows problems before saving anything
 - Searches everything while you type: every field, including auditors, AMBAK number, address, scope and remarks
@@ -205,6 +206,7 @@ Backups hold all client data and are not encrypted. Keep that drive locked away,
 | `http_redirect_port` | 8080 | Sends `http://` visitors to the secure address; 0 turns it off |
 | `hostnames` | [] | Extra names or IPs for the certificate |
 | `session_idle_hours` | 8 | Sign out after this long without use |
+| `security_notices` | admin | Who sees users, sign-ins and errors under Notifications: `admin`, or `all`. IP addresses and the names typed in failed sign-ins stay with admins |
 | `backup_time`, `backup_keep`, `backup_second_folder` | 13:00, 30, none | Backups |
 
 Most extra fields are easiest to add in the app. To rename office fields or change their choices, copy `app/fields.json` to the data folder and edit the copy. To change the look of the export, save an edited, empty copy of `app/export_template.xlsx` in the data folder under the same name. Both survive upgrades. To let HR enter the AMBAK number and mark updates too, set `"managers_register"` to `true` in that copy. To accept past dates again, set `"no_past_dates"` to `"new"` (refused only for new projects and the start of a new follow-up) or `"never"` there.
