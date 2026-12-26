@@ -123,7 +123,7 @@ def password():
     error = None
     if request.method == "POST":
         old, new = request.form.get("old", ""), request.form.get("new", "")
-        result, _ = auth.verify(g.db, g.user["username"], old[:200])
+        result, _ = auth.verify(g.db, g.user["username"], old[:200], signed_in=True)
         if result == "locked":
             error = "Too many wrong attempts. Wait 5 minutes and try again."
         elif result != "ok":

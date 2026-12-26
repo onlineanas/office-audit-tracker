@@ -106,3 +106,31 @@ def test_always_and_off(browser, app):
     b = browser(ip="10.0.0.60")
     wrong(b, "vik", 3)
     assert not b.sum(b.get("/login")) and "question: after_failures → always" in text(boss.get("/notifications?show=users"))
+
+
+@pytest.mark.parametrize("setting", ["after_failures", "always"])
+def test_a_new_user_can_choose_a_password_while_the_sum_is_due(browser, app, con, setting):
+    app.config["CFG"]["sign_in_question"] = setting
+    page = text(browser("boss").post("/users", {"full_name": "New Person", "username": "newbie", "role": "viewer"}, follow=True))
+    once = re.search(r"<code>([^<]+)</code>", page)[1]
+    b = browser(ip="10.0.0.70")
+    wrong(b, "somebody")
+    wrong(b, "else.entirely")
+    assert b.sum(b.get("/login")) and b.login("newbie", once).status_code == 302
+    assert b.get("/overview").location.endswith("/password")
+    r = b.post("/password", {"old": once, "new": "river-stone-88", "again": "river-stone-88"})
+    assert r.status_code == 302 and b.get("/overview").status_code == 200
+    assert browser(ip="10.0.0.71").login("newbie", "river-stone-88").status_code == 302
+
+
+@pytest.mark.parametrize("setting", ["after_failures", "always"])
+def test_changing_a_password_asks_no_sum_but_still_locks(browser, app, con, setting):
+    app.config["CFG"]["sign_in_question"] = setting
+    b, new = browser("vik"), {"new": "river-stone-88", "again": "river-stone-88"}
+    for n in range(1, 4):
+        assert "current password is wrong" in text(b.post("/password", {"old": "wrong password", **new})) and fails(con, "u:vik") == n
+    assert b.post("/password", {"old": PW, **new}).status_code == 302           # right after three mistakes
+    for _ in range(5):
+        b.post("/password", {"old": "wrong password", **new})
+    assert "Too many wrong attempts" in text(b.post("/password", {"old": "river-stone-88", **new}))
+    assert browser(ip="10.0.0.72").login("vik", "river-stone-88").status_code == 429

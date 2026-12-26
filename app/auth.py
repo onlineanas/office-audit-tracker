@@ -225,17 +225,18 @@ def _answered(con, qid, answer, t):
     return answer.isascii() and answer.isdecimal() and len(answer) < 4 and int(answer) == row["answer"]
 
 
-def verify(con, username, password, qid="", answer=""):
+def verify(con, username, password, qid="", answer="", signed_in=False):
     """Return ('ok', user), ('wrong', None), ('locked', None), or ('ask', None) and ('sum', None) for a question not answered or answered wrongly.
 
     Unknown and disabled accounts take the same time and give the same answer as a wrong password.
+    Someone already signed in, who changes their password, is not asked the question; wrong tries and the lock count as usual.
     """
     ukey, ikey = "u:" + username.casefold()[:100], "ip:" + (request.remote_addr or "?")
     with _login_lock:
         t = time.time()
         if _locked(con, ukey, t) or _locked(con, ikey, t):
             return "locked", None
-        if _needs_question(con, (ukey, ikey), t):       # before the password, which is not looked at unless the sum is right
+        if not signed_in and _needs_question(con, (ukey, ikey), t):       # before the password, which is not looked at unless the sum is right
             right = _answered(con, qid, answer, t)
             if right is None:
                 return "ask", None
