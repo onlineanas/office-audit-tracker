@@ -46,11 +46,10 @@ try {
     New-Item -ItemType Directory -Force $App, $Data | Out-Null
     $have = if (Test-Path $Python) { (& $Python -c 'import platform; print(platform.python_version())') } else { '' }
     if ($have -ne $PyVersion) {
-        Step "Downloading Python $PyVersion (about 20 MB)"
         $zip = Join-Path $env:TEMP "audit-tracker-python-$PyVersion.zip"
-        $local = Join-Path $Source "installers\windows\python.$PyVersion.nupkg"     # for PCs without internet
-        if (Test-Path $local) { Copy-Item $local $zip -Force }
-        else { Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/python/$PyVersion/python.$PyVersion.nupkg" -OutFile $zip -UseBasicParsing }
+        $local = Join-Path $Source "installers\windows\python.$PyVersion.nupkg"     # the setup file brings it along
+        if (Test-Path $local) { Step "Unpacking the included Python $PyVersion"; Copy-Item $local $zip -Force }
+        else { Step "Downloading Python $PyVersion (about 20 MB)"; Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/python/$PyVersion/python.$PyVersion.nupkg" -OutFile $zip -UseBasicParsing }
         if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $PySha256) { Remove-Item $zip; throw 'The Python download is damaged or was changed. Nothing was installed. Try again.' }
         $unpack = Join-Path $App 'unpack'
         Remove-Item $unpack, $Runtime -Recurse -Force -ErrorAction SilentlyContinue
