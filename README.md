@@ -137,7 +137,7 @@ Date boxes follow the browser's language. If they show month first, set the brow
 1. **Add project**: HR or the auditor fills in what is known. Tick **Not assigned** when there is no PO number, project code or project name; a project without a name is listed under its client. Choose whether the audit is planned or has started. A planned audit needs its expected start date. Dates in the past are refused everywhere except in an Excel import; dates that were saved before stay.
 2. **Register with CERT now** on the auditor's overview lists projects whose start date has come. **Copy** puts a detail on the clipboard for the AMBAK portal. Then enter the number CERT issued. It cannot be used twice.
 3. **Re-verification**: open the project and choose it. Fill in the next version's type (first or follow-up audit), auditors and start date, and the scope if it changed. The AMBAK number stays the same.
-4. **Pending update to CERT** lists projects changed since the last update, with the old and new values. Update CERT, then choose **Mark as updated at CERT**. A change made after you opened the page stays marked.
+4. **Pending update to CERT** lists projects changed since the last update, with the old and new values, who changed them and when. **Correct** opens that detail for editing and returns to the review. Update CERT, then choose **Mark as updated at CERT**. A change made after you opened the page stays marked.
 5. **All fixed, ready to close** tells the auditor that a project is finished.
 6. **Close project**: confirm the final scope and enter the certificate number. A later re-verification opens the project again.
 

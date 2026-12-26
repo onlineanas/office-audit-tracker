@@ -263,7 +263,15 @@ div.changed { background: var(--mark); }
 .was :is(th, td) { border: 1px solid var(--grid); padding: .4rem .7rem; text-align: left; vertical-align: top; white-space: pre-line; overflow-wrap: anywhere; }
 .was thead th { background: var(--head); }
 .was tbody th { font-weight: 500; }
-.was td:last-child { background: var(--mark); font-weight: 550; }
+.was .now { background: var(--mark); font-weight: 550; }
+.was th a { display: block; font-size: .88rem; }
+.was ol { list-style: none; margin: 0; padding: 0; white-space: normal; }
+.was li + li { margin-top: .4rem; }
+.was b { font-weight: 550; }
+.was :is(time, li span) { display: block; font-size: .88rem; color: var(--soft); }
+.was li span { white-space: pre-line; }
+.cert.to_update > div { flex: 1 1 100%; }
+.cert.to_update .was { width: 100%; }
 .cert form { display: flex; gap: .5rem; }
 .cert form.closing { flex-wrap: wrap; align-items: end; flex: 1 1 30rem; }
 .closebox[open] { flex: 1 1 34rem; }
@@ -397,6 +405,11 @@ a.ev:hover { text-decoration: underline; }
   .split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 800px) {
+  .was thead { display: none; }
+  .was :is(tbody, tr, th, td) { display: block; }
+  .was tr + tr { margin-top: .8rem; }
+  .was td::before { content: attr(data-head); display: block; font-size: .85rem; font-weight: 400; color: var(--soft); }
+  .was :is(th, td) + td { border-top: 0; }
   main { padding: 1rem 1rem 2.5rem; }
   dl, fieldset { grid-template-columns: minmax(0, 1fr); }
   .actions { margin-left: 0; }

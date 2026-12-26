@@ -356,8 +356,10 @@ def project(pid):
     seen = g.db.execute("SELECT change_id FROM seen WHERE user_id=? AND project_id=?", (g.user["id"], pid)).fetchone()
     since = max(seen[0] if seen else 0, g.user["baseline"])
     rows = g.db.execute("SELECT * FROM changes WHERE project_id=? ORDER BY id DESC", (pid,)).fetchall()
-    history, fresh = [], set()
+    history, fresh, trail = [], set(), {}
     for c in rows:
+        if c["field"] in p["to_upload"] and c["version"] > p["cert_version"]:
+            trail.setdefault(c["field"], []).insert(0, c)       # who changed it since the last update at CERT, oldest first
         unread = c["id"] > since and c["user_id"] != g.user["id"]
         if unread and c["field"]:
             fresh.add(c["field"])
@@ -373,7 +375,7 @@ def project(pid):
     log_event("Viewed project", f"#{pid} {M().title(p['data'])}")
     return render_template("project.html", p=p, entry=entry, following=next_in_line(pid) if request.args.get("done") else None, history=history, fresh=fresh, allowed=editable(p), notes=notes(p["data"]),
                            missing=M().missing(p["data"]), follow_up=follow_up(p["data"]), rows=entry.versions(p["data"]),
-                           before=M().changed_since(g.db, pid, p["cert_version"], p["data"]))
+                           trail=trail, before=M().changed_since(g.db, pid, p["cert_version"], p["data"]))
 
 
 @bp.route("/projects/<int(max=2147483647):pid>/edit", methods=["GET", "POST"])

@@ -346,13 +346,38 @@ def test_changes_stay_marked_until_uploaded_to_cert(browser, add, con):
     m.post(f"/projects/{pid}/edit", {"version": "5", "client_name": "Changed while uploading"})
     assert browser("mona").post(f"/projects/{pid}/cert", {"version": "6"}).status_code == 403       # HR cannot clear the mark
     page = text(v.get(f"/projects/{pid}")).split('class="was"')[1].split("</table>")[0]
-    assert "<td>Acme Example Ltd</td><td>Changed while uploading</td>" in page       # old and new, before marking
+    assert '<td data-head="At CERT">Acme Example Ltd</td><td data-head="Now" class="now">Changed while uploading</td>' in page       # old and new, before marking
     m.post(f"/projects/{pid}/cert", {"version": "5"})           # the page showed version 5
     assert json.loads(con.execute("SELECT to_upload FROM projects").fetchone()[0]) == ["client_name"]
     m.post(f"/projects/{pid}/cert", {"version": "7"})
     assert in_list(v, "at_cert") and "marked it as updated at CERT" in text(v.get(f"/projects/{pid}"))
     for bad in ("", "x", "-1", "9999999999"):
         assert m.post(f"/projects/{pid}/cert", {"version": bad}).status_code == 400
+
+
+def test_the_auditor_reviews_corrects_and_marks(browser, add, con):
+    pid = add(ambak_audit_number="AUD1", audit_scope="Old scope")
+    m, r = browser("mona"), browser("rita")
+    m.post(f"/projects/{pid}/edit", {"version": "1", "audit_scope": "Wrong scope", "client_name": "New client"})
+    assert "Review changes" in text(r.get("/overview")) and "Review changes" in text(r.get("/projects?view=to_update"))
+
+    def review(b):
+        return text(b.get(f"/projects/{pid}")).split('class="was"')[1].split("</table>")[0]
+    page = review(r)
+    assert "Old scope" in page and "Wrong scope" in page and page.count("<b>Mona") == 2 and page.count("<time") == 2
+    assert f'href="/projects/{pid}/edit#audit_scope"' in page
+    assert 'id="audit_scope"' in text(r.get(f"/projects/{pid}/edit"))
+    back = r.post(f"/projects/{pid}/edit", {"version": "2", "audit_scope": "Right scope"})
+    assert back.headers["Location"].endswith(f"/projects/{pid}")            # the review again
+    page = review(r).split("Correct Brief")[1].split("</tr>")[0]
+    assert page.index("Old scope") < page.index("Right scope") < page.index("<b>Mona") < page.index("Wrong scope") < page.index("<b>Rita")
+    assert "Mark as updated at CERT" not in text(m.get(f"/projects/{pid}"))
+    r.post(f"/projects/{pid}/cert", {"version": "3"})
+    assert in_list(r, "at_cert")
+    assert [tuple(c) for c in con.execute("SELECT user_name, new FROM changes WHERE field='audit_scope' ORDER BY id")] == [("Mona Test", "Wrong scope"), ("Rita Test", "Right scope")]
+    m.post(f"/projects/{pid}/edit", {"version": "4", "audit_scope": "Third scope"})
+    page = review(r)
+    assert "Right scope" in page and "Wrong scope" not in page and "Rita" not in page       # only what came after the last update
 
 
 def test_a_change_made_while_registering_stays_marked(browser, add, con):
@@ -975,7 +1000,7 @@ def test_the_guide_is_open_to_all_and_up_to_date(browser, app, add):
     # What the guide calls a button, a list or a tab has to exist on the screens.
     screens = "".join(f.read_text(encoding="utf-8") for d in ("templates", "static") for f in (APP_DIR / d).glob("*.*") if f.suffix in (".html", ".js") and f.name != "help.html")
     screens += (APP_DIR / "views.py").read_text(encoding="utf-8")
-    for name in ("Add project", "Copy", "Save number", "Edit", "Mark as updated at CERT", "Re-verification", "All fixed, ready to close", "Close project", "Confirm and close", "Reopen for re-verification",
+    for name in ("Add project", "Copy", "Save number", "Edit", "Review changes", "Correct", "Mark as updated at CERT", "Re-verification", "All fixed, ready to close", "Close project", "Confirm and close", "Reopen for re-verification",
                  "Register with CERT now", "Pending update to CERT", "Ready to close", "Add another representative", "Add another auditor", "Own dates", "Export to Excel", "Import from Excel",
                  "Excel columns", "Short list", "Calendar", "History"):
         assert f"<b>{name}</b>" in page and name in screens, name
