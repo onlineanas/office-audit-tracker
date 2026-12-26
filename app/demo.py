@@ -14,7 +14,7 @@ CLIENTS = [      # name, short name, sector, address, and its applications: (nam
     ("Example Water Board", "WATERBOARD", "Government Sector", "Jala Bhavan, Kochi, Kerala 682001",
      [("CONSUMER PORTAL", "WEB", "Bill payment and new connections, https://consumer.water.example"), ("FIELD APP", "MOBILE", "Android app for meter readers, version 4.2"),
       ("BILLING API", "API", "38 endpoints, https://api.water.example/v2")]),
-    ("Sample State Health Mission", "HEALTH", "Government Sector", "Arogya Soudha, Bengaluru, Karnataka 560001",
+    ("Sample State Health Mission", "HEALTH", "Government Sector", "Health Bhavan, Panaji, Goa 403001",
      [("E-HOSPITAL", "WEB", "Appointments and records, https://ehospital.health.example"), ("VACCINE DRIVE", "WEB / API", "Portal and its 14 services, https://vaccine.health.example"),
       ("DATA CENTRE", "NETWORK", "2 firewalls, 6 switches, 42 servers, 10.20.0.0/22")]),
     ("Testville Cooperative Bank", "TESTBANK", "Private Sector", "Mount Road, Chennai, Tamil Nadu 600001",
