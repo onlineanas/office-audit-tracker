@@ -101,16 +101,17 @@ def test_someone_elses_import_cannot_be_opened(browser):
 
 # ---------- password guessing ----------
 def test_five_wrong_passwords_lock_for_five_minutes(browser, monkeypatch, con):
+    start = time.time()
+    monkeypatch.setattr(auth.time, "time", lambda: start)       # a slow computer must not use up the five minutes
     b = browser()
     for _ in range(5):
         assert b.login("vik", "wrong-password").status_code == 401
     assert b.login("vik", PW).status_code == 429
     assert browser(ip="10.0.0.99").login("vik", PW).status_code == 429
     assert browser("mona")
-    real = time.time
-    monkeypatch.setattr(auth.time, "time", lambda: real() + 299)
+    monkeypatch.setattr(auth.time, "time", lambda: start + 299)
     assert b.login("vik", PW).status_code == 429
-    monkeypatch.setattr(auth.time, "time", lambda: real() + 302)
+    monkeypatch.setattr(auth.time, "time", lambda: start + 302)
     assert b.login("vik", PW).status_code == 302
     events = [r[0] for r in con.execute("SELECT event FROM activity WHERE user_name='vik' ORDER BY id")]
     assert events.count("Sign-in failed") == 5 and "Sign-in blocked" in events and events[-1] == "Signed in"
