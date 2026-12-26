@@ -25,10 +25,10 @@ Code scans: `pip-audit` on the exact dependency versions found no known vulnerab
 
 ## Attack scan
 
-OWASP ZAP attacked the running tracker as a signed-in admin on 26 December 2026, with about 28,000 requests.
+OWASP ZAP attacked the running tracker as a signed-in admin on 26 December 2026. The last run, on the program code of version 1.0.2, made about 26,000 requests.
 
 - **Found and fixed:** two backups started in the same second wrote to the same temporary file, so one failed with an error page. Backups now wait for each other (`test_backups_at_the_same_moment`). Three missing browser protection headers were added.
-- **Repeated after the fix:** no server errors. ZAP still lists three alerts as high. Each was checked by hand and is a false alarm:
+- **Last run:** no server errors. ZAP listed the first two alerts below as high; the third came up in an earlier run. Each was checked by hand and is a false alarm:
 
 | Alert | Why it is not a fault | Test |
 |---|---|---|
