@@ -249,3 +249,23 @@ def test_several_people_survive_export_and_import(browser, app, add, con):
     b.post(r.location)
     data = [json.loads(r[0]) for r in con.execute("SELECT data FROM projects ORDER BY id")]
     assert len(data) == 2 and {k: data[1][k] for k in was} == was
+
+
+def test_stopped_projects_in_the_sheet(browser, add, con):
+    """The words go in the sheet's own Overall Status and Remarks columns, and come back from there."""
+    pid = add(project_name="STOP")
+    browser("mona").post(f"/projects/{pid}/status", {"do": "revoke", "reason": "Client dropped it"})
+    ws = export(browser("rita")).worksheets[0]
+    heads = {norm(c.value): c.column for c in ws[3]}
+    assert ws.cell(4, heads["overall status"]).value == "Revoked" and ws.cell(4, heads["remarks"]).value.endswith(": Client dropped it")
+    colour = export(browser("rita"), "?extra=1").worksheets[0].cell(4, 2).fill.fgColor.rgb
+    assert colour.endswith("DADDE1")
+
+
+def test_import_understands_stopped_projects(browser, con):
+    m = browser("mona")
+    r = upload(m, office_file({**ROW, "overall status": "on hold", "remarks": "On Hold (01-07-2026): Budget"}, {**ROW, "ambak audit number": "AUD002", "overall status": "Dropped"}))
+    m.post(r.location)
+    kept = [json.loads(d[0]) for d in con.execute("SELECT data FROM projects ORDER BY id")]
+    assert [d["overall_status"] for d in kept] == ["On Hold", "Revoked"] and kept[0]["remarks"] == "On Hold (01-07-2026): Budget"
+    assert "<b>Budget</b>" in text(m.get("/projects/1")) and "No reason is given" in text(m.get("/projects/2"))

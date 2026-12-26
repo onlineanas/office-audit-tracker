@@ -7,7 +7,7 @@
 <section class="start"><h2>Get started</h2><ol>{% for text, url, done in steps %}<li{% if done %} class="done"{% endif %}>{% if done %}{{ text }} <span>done</span>{% else %}<a href="{{ url }}">{{ text }}</a>{% endif %}</li>{% endfor %}</ol></section>
 {% endif %}
 <ul class="tiles" aria-label="Projects by their state at CERT">
-  {% for key, text, note in (('to_register', 'To register with CERT', 'No AMBAK number yet'), ('to_update', 'Pending update to CERT', 'Changed since the last update'), ('at_cert', 'Ongoing', 'Registered and still open'), ('closed', 'Closed', 'Finished at CERT')) %}
+  {% for key, text, note in (('to_register', 'To register with CERT', 'No AMBAK number yet'), ('to_update', 'Pending update to CERT', 'Changed since the last update'), ('at_cert', 'Ongoing', 'Registered and still open'), ('closed', 'Closed', 'Finished at CERT'), ('hold', 'On hold', 'To be resumed later'), ('revoked', 'Revoked', 'Dropped by the client')) %}
   <li class="{{ key }}"><a href="{{ url_for('main.projects', view=key) }}"><b>{{ counts[key] }}</b><span>{{ text }}<small>{{ note }}</small></span></a></li>
   {% endfor %}
 </ul>

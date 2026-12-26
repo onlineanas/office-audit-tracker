@@ -43,7 +43,7 @@
   </nav>
   <div class="panel">
   <div class="above">
-    {% if not model.stages %}<p class="legend"><b>Row colours</b> <span class="swatch new"></span>New, no AMBAK number yet <span class="swatch pending"></span>Pending update to CERT{% if wide %} <span class="swatch"></span>The changed detail{% endif %} <span class="swatch scheduled"></span>Scheduled <span class="swatch closed"></span>Closed <span class="swatch edge"></span>Unread change</p>{% endif %}
+    {% if not model.stages %}<p class="legend"><b>Row colours</b> <span class="swatch new"></span>New, no AMBAK number yet <span class="swatch pending"></span>Pending update to CERT{% if wide %} <span class="swatch"></span>The changed detail{% endif %} <span class="swatch scheduled"></span>Scheduled <span class="swatch closed"></span>Closed <span class="swatch hold"></span>On hold <span class="swatch revoked"></span>Revoked <span class="swatch edge"></span>Unread change</p>{% endif %}
     {% if args.view == 'new' and total %}<form method="post" action="{{ url_for('main.all_seen') }}">{{ m.token() }}<button class="link">Mark all as read</button></form>{% endif %}
     <span class="cols" role="group" aria-label="Columns"><a href="{{ link(cols='excel') }}"{% if wide %} aria-current="true"{% endif %}>All Excel columns</a><a href="{{ link(cols='short') }}"{% if not wide %} aria-current="true"{% endif %}>Short list</a></span>
   </div>

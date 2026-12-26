@@ -1,6 +1,6 @@
 {% macro review(p) %}{% if p.to_upload %}<small class="warn"><a href="{{ url_for('main.project', pid=p.id) }}">{{ 'Review changes' if may_register() else 'Pending update to CERT' }}</a></small>{% endif %}{% endmacro %}
 
-{% macro register(p) %}{% if model.state(p) != 'closed' %}<small>{% if p.start_date %}{{ 'Register on ' ~ p.start_date|day if p.start_date > today().isoformat() else 'Register now' }}{% else %}No start date{% endif %}</small>{% endif %}{% endmacro %}
+{% macro register(p) %}{% if model.state(p) not in ('closed', 'hold', 'revoked') %}<small>{% if p.start_date %}{{ 'Register on ' ~ p.start_date|day if p.start_date > today().isoformat() else 'Register now' }}{% else %}No start date{% endif %}</small>{% endif %}{% endmacro %}
 
 {% macro did(action) %}{{ {'added': 'added this project', 'imported': 'imported this project from Excel', 'archived': 'archived this project', 'restored': 'restored this project', 'uploaded': 'marked it as updated at CERT'}.get(action, 'changed') }}{% endmacro %}
 

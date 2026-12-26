@@ -15,11 +15,15 @@ _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufffe\uffff
 
 # Where a project stands with CERT, as fixed SQL.
 CLOSED = "(COALESCE(json_extract(p.data,'$.ambak_status'),'')='Finalized')"
-NEW = f"(NOT {CLOSED} AND json_extract(p.data,'$.ambak_audit_number') IS NULL)"
+STOPPED = {"On Hold": "hold", "Revoked": "revoked"}      # overall status: what the row is called on the screens
+HALTED = "(NOT " + CLOSED + " AND COALESCE(json_extract(p.data,'$.overall_status'),'') IN ('On Hold','Revoked'))"
+NEW = f"(NOT {CLOSED} AND NOT {HALTED} AND json_extract(p.data,'$.ambak_audit_number') IS NULL)"
 CHANGED = "(p.to_upload!='[]')"                 # only projects with a number get these marks, closed ones too
-STEPS = {"to_register": NEW, "to_update": CHANGED, "at_cert": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED})", "closed": f"({CLOSED} AND NOT {CHANGED})",
-         "scheduled": f"(NOT {CLOSED} AND json_extract(p.data,'$.audit_progress')='Not Started')",
+STEPS = {"to_register": NEW, "to_update": CHANGED, "at_cert": f"(NOT {CLOSED} AND NOT {HALTED} AND NOT {NEW} AND NOT {CHANGED})", "closed": f"({CLOSED} AND NOT {CHANGED})",
+         "scheduled": f"(NOT {CLOSED} AND NOT {HALTED} AND json_extract(p.data,'$.audit_progress')='Not Started')",
          "ready": f"(NOT {CLOSED} AND NOT {NEW} AND NOT {CHANGED} AND json_extract(p.data,'$.overall_status')='Completed')",
+         "hold": f"({HALTED} AND json_extract(p.data,'$.overall_status')='On Hold')",
+         "revoked": f"({HALTED} AND json_extract(p.data,'$.overall_status')='Revoked')",
          "register_now": f"({NEW} AND COALESCE(p.start_date,'')<=?)"}        # the only one with a value to bind: today
 
 
@@ -305,12 +309,14 @@ class Model:
     @staticmethod
     def state(p):
         """The colour of the row."""
-        return "closed" if p["data"].get(AMBAK) == "Finalized" else "scheduled" if p["data"].get("audit_progress") == "Not Started" else ""
+        if p["data"].get(AMBAK) == "Finalized":
+            return "closed"
+        return STOPPED.get(p["data"].get("overall_status")) or ("scheduled" if p["data"].get("audit_progress") == "Not Started" else "")
 
     def colour(self, p, today):
         """The colour of the row in the list. A change CERT does not have yet wins, so it is never hidden."""
         state = self.state(p)
-        due = not p["data"].get(NUMBER) and state != "closed" and (p["start_date"] or "") <= today.isoformat()
+        due = not p["data"].get(NUMBER) and state not in ("closed", *STOPPED.values()) and (p["start_date"] or "") <= today.isoformat()
         return state if self.stages else "pending" if p["to_upload"] else "new" if due else state
 
     def missing(self, values):
@@ -333,7 +339,9 @@ class Model:
         was = {}
         for c in con.execute("SELECT field,old FROM changes WHERE project_id=? AND version>? AND field IS NOT NULL ORDER BY id", (pid, version)):
             was.setdefault(c["field"], c["old"])
-        return {f["key"]: was[f["key"]] for f in self.base if f["key"] in was and f["key"] not in NOT_FOR_CERT
+        # CERT hears of a project that was put on hold, revoked or resumed, but not of its other statuses.
+        stopped = {was.get("overall_status"), data.get("overall_status")} & set(STOPPED)
+        return {f["key"]: was[f["key"]] for f in self.base if f["key"] in was and (f["key"] not in NOT_FOR_CERT or stopped and f["key"] == "overall_status")
                 and (data.get(f["key"]) or "") != (was[f["key"]] or "")}
 
     def _set_uploaded(self, con, pid, version, data):

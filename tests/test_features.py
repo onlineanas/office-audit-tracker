@@ -464,7 +464,7 @@ def test_imported_rows_with_a_number_are_already_at_cert(app, con):
     with db.tx(con):
         model.add(con, boss, {"project_name": "A", "ambak_audit_number": "1"}, "", action="imported")
         model.add(con, boss, {"project_name": "B"}, "", action="imported")
-    assert model.upload_counts(con, date.today()) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1, "closed": 0, "scheduled": 0, "ready": 0, "register_now": 1}
+    assert model.upload_counts(con, date.today()) == {"": 2, "to_register": 1, "to_update": 0, "at_cert": 1, "closed": 0, "scheduled": 0, "ready": 0, "hold": 0, "revoked": 0, "register_now": 1}
 
 
 def test_no_stages_or_deadline_tracking(browser, add):
@@ -1045,3 +1045,55 @@ def test_the_guide_is_open_to_all_and_up_to_date(browser, app, add):
                  "Excel columns", "Short list", "Calendar", "History", "Notifications", "Mark as read", "Remove", "Removed", "Put back"):
         assert f"<b>{name}</b>" in page and name in screens, name
     assert 'href="/help"' in text(browser("vik").get("/overview"))
+
+
+# ---------- on hold and revoked ----------
+def test_a_project_on_hold_or_revoked(browser, add, con):
+    pid = add(project_name="ACME/Portal", ambak_audit_number="AUD1", remarks="Old note", auditing_period="Version 1 - 01-01-2030")
+    m, r, v = browser("mona"), browser("rita"), browser("vik")
+    url = f"/projects/{pid}/status"
+    assert "Give the reason" in text(m.post(url, {"do": "hold", "reason": "  "}, follow=True))
+    assert "under 500" in text(m.post(url, {"do": "hold", "reason": "x" * 501}, follow=True))
+    assert v.post(url, {"do": "hold", "reason": "no"}).status_code == 403
+    page = text(m.post(url, {"do": "hold", "reason": "Client is moving\n office"}, follow=True))
+    today = date.today().strftime("%d-%m-%Y")
+    d = json.loads(con.execute("SELECT data FROM projects").fetchone()[0])
+    assert d["overall_status"] == "On Hold" and d["remarks"] == f"Old note\nOn Hold ({today}): Client is moving office"
+    assert "<b>Client is moving office</b>" in page and "Resume project" in page and "Re-verification</a>" not in page and "Mona Test" in page
+    assert in_list(r, "to_update") and in_list(r, "hold") and not in_list(r, "at_cert") and not in_list(r, "scheduled")   # the portal has to know
+    page = text(r.get(f"/projects/{pid}"))
+    assert "Overall Status" in page.split('class="was"')[1].split("</table>")[0] and "Mark as updated at CERT" in page
+    r.post(f"/projects/{pid}/cert", {"version": "2"})
+    assert not in_list(r, "to_update") and in_list(v, "hold")
+    # it stands still until it is resumed
+    for data in ({"version": "3", "do": "finish"}, {"version": "3", "do": "close"}):
+        assert "Resume it first" in text(r.post(f"/projects/{pid}/cert", data, follow=True))
+    assert "Resume it first" in text(m.get(f"/projects/{pid}/edit?reverify=1", follow_redirects=True))
+    for new in ("Ongoing", "Revoked"):
+        assert "Use Resume" in text(m.post(f"/projects/{pid}/edit", {"version": "3", "overall_status": new})), new
+    assert m.post(f"/projects/{pid}/edit", {"version": "3", "client_name": "Corrected"}).status_code == 302
+    m.post(url, {"do": "revoke", "reason": "Client dropped it"})
+    assert in_list(v, "revoked") and not in_list(v, "hold")
+    assert "already revoked" in text(m.post(url, {"do": "revoke", "reason": "again"}, follow=True))
+    assert not re.search(r"Portal", text(v.get("/calendar?month=2030-01")))
+    m.post(url, {"do": "resume"})
+    d = json.loads(con.execute("SELECT data FROM projects").fetchone()[0])
+    assert d["overall_status"] == "Ongoing" and d["remarks"].splitlines()[-2:] == [f"Revoked ({today}): Client dropped it", f"Resumed ({today})"]
+    assert "Portal" in text(v.get("/calendar?month=2030-01")) and "already running" in text(m.post(url, {"do": "resume"}, follow=True))
+    steps = [tuple(c) for c in con.execute("SELECT old,new FROM changes WHERE field='overall_status' ORDER BY id")]
+    assert [n for _, n in steps] == ["On Hold", "Revoked", "Ongoing"]
+    assert "Revoked" in " ".join(text(v.get("/notifications?show=projects")).split())
+
+
+def test_a_project_stopped_before_it_was_registered(browser, add, con):
+    pid = add(auditing_period=f"Version 1 - {date.today():%d-%m-%Y}")
+    m, r = browser("mona"), browser("rita")
+    assert in_list(r, "to_register")
+    m.post(f"/projects/{pid}/status", {"do": "revoke", "reason": "Dropped"})
+    assert not in_list(r, "to_register") and not in_list(r, "to_update") and "Register now" not in text(r.get("/projects"))
+    assert "Resume it first" in text(r.post(f"/projects/{pid}/cert", {"version": "2", "number": "AUD9"}, follow=True))
+    assert "Use Hold or revoke" in text(m.post(f"/projects/{add()}/edit", {"version": "1", "overall_status": "On Hold"}))
+    for bad in ("", "burn"):
+        assert m.post(f"/projects/{pid}/status", {"do": bad, "reason": "x"}).status_code == 400
+    done = add(ambak_audit_number="AUD2", ambak_status="Finalized")
+    assert "is closed" in text(m.post(f"/projects/{done}/status", {"do": "hold", "reason": "x"}, follow=True))

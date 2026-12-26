@@ -8,10 +8,17 @@
 {% set finished = p.data.overall_status == 'Completed' %}
 {% set reopen = url_for('main.edit_project', pid=p.id, reverify=1) %}
 <div class="head">
-  <div><h1>{{ model.title(p.data)|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{% set look = model.colour(p, today()) %}<span class="state {{ look }}">{{ {'new': 'New, no AMBAK number yet', 'pending': 'Pending update to CERT', 'scheduled': 'Scheduled', 'closed': 'Closed'}.get(look, 'Ongoing') }}</span>{% endif %}{% for x in (p.data.project_code if p.data.project_code != model.by_key.project_code.get('none'), p.data.client_name if model.title(p.data) != p.data.client_name else 'No project name', 'AMBAK ' ~ number if number) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
+  <div><h1>{{ model.title(p.data)|breakable }}</h1><p class="facts">{% if model.stages %}{{ m.stage(p.stage) }}{% else %}{% set look = model.colour(p, today()) %}<span class="state {{ look }}">{{ {'new': 'New, no AMBAK number yet', 'pending': 'Pending update to CERT', 'scheduled': 'Scheduled', 'closed': 'Closed', 'hold': 'On hold', 'revoked': 'Revoked'}.get(look, 'Ongoing') }}</span>{% endif %}{% for x in (p.data.project_code if p.data.project_code != model.by_key.project_code.get('none'), p.data.client_name if model.title(p.data) != p.data.client_name else 'No project name', 'AMBAK ' ~ number if number) if x %}<span>{{ x }}</span>{% endfor %}</p></div>
   <div class="actions">
     {% if allowed %}<a class="button" href="{{ url_for('main.edit_project', pid=p.id) }}">{{ m.icon('edit') }}{{ 'Edit' if is_manager() else 'Update status' }}</a>{% endif %}
-    {% if is_manager() and allowed and number and not closed %}<a class="button" href="{{ reopen }}">Re-verification</a>{% endif %}
+    {% if is_manager() and allowed and number and not closed and not stopped %}<a class="button" href="{{ reopen }}">Re-verification</a>{% endif %}
+    {% if is_manager() and not closed and not p.archived and not model.stages and not stopped %}<details class="menu halt"><summary class="button">Hold or revoke</summary>
+      <form method="post" action="{{ url_for('main.set_status', pid=p.id) }}">{{ m.token() }}
+        <label><input type="radio" name="do" value="hold" required> <span><b>On hold</b> for now, to be resumed later</span></label>
+        <label><input type="radio" name="do" value="revoke" required> <span><b>Revoked</b>, the client dropped it</span></label>
+        <label>Reason<textarea name="reason" rows="2" maxlength="500" required></textarea></label>
+        <p class="quiet">The project stays in the list and in the Excel sheet.</p>
+        <button class="main">Save</button></form></details>{% endif %}
     {% if is_admin() %}<form method="post" action="{{ url_for('main.archive', pid=p.id, action='restore' if p.archived else 'archive') }}">{{ m.token() }}<button>{{ 'Restore' if p.archived else 'Archive' }}</button></form>{% endif %}
   </div>
 </div>
@@ -29,6 +36,12 @@
 </ol>
 </form>
 {% elif not p.archived %}
+{% if stopped and not closed %}<section class="cert {{ model.state(p) }}"><div><h2>{{ 'On hold' if model.state(p) == 'hold' else 'Revoked' }}</h2>
+  <p>{% if stopped[2] %}<b>{{ stopped[2] }}</b>{% else %}No reason is given.{% endif %}{% if stopped[0] %}<br>{{ stopped[0] }}, {{ stopped[1]|local }}{% endif %}</p></div>
+  {% if is_manager() %}<div class="again"><form method="post" action="{{ url_for('main.set_status', pid=p.id) }}">{{ m.token() }}<button name="do" value="resume" class="{{ 'main' if not may_register() or not p.to_upload }}">Resume project</button></form>
+  {% if model.state(p) == 'hold' %}<form method="post" action="{{ url_for('main.set_status', pid=p.id) }}">{{ m.token() }}<input name="reason" aria-label="Reason for revoking" placeholder="Reason for revoking" maxlength="500" required><button name="do" value="revoke">Revoke</button></form>{% endif %}</div>{% endif %}
+</section>{% endif %}
+{% if p.to_upload or closed or not stopped %}
 {% set closer = is_manager() and (finished or may_register()) %}
 {% macro finish() %}{% if is_manager() and not finished %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}"><button name="do" value="finish">All fixed, ready to close</button></form>{% endif %}{% endmacro %}
 <section class="cert {{ 'to_update' if p.to_upload else 'closed' if closed else 'to_register' if not number else 'at_cert' }}">
@@ -36,9 +49,9 @@
   <div><h2>{{ 'Re-verification version ' ~ follow_up ~ ': pending update to CERT' if follow_up and ('auditing_period' in p.to_upload or 'auditor_names' in p.to_upload) else 'Pending update to CERT' }}</h2>
     <p>{% if may_register() %}Review the changes. If a value is wrong, choose <b>Correct</b>. Make the same changes in the AMBAK portal, then choose <b>Mark as updated at CERT</b>.{% else %}The auditor reviews these changes and takes them to CERT.{% endif %}</p>
     <table class="was"><thead><tr><th scope="col">Changed</th><th scope="col">At CERT</th><th scope="col">Now</th><th scope="col">Changed by</th></tr></thead>
-    <tbody>{% for k in p.to_upload %}<tr><th scope="row">{{ model.label(k) }}{% if k in allowed %}<a href="{{ url_for('main.edit_project', pid=p.id) }}#{{ k }}" aria-label="Correct {{ model.label(k) }}">Correct</a>{% endif %}</th><td data-head="At CERT">{{ model.show(k, before.get(k)) or '–' }}</td><td data-head="Now" class="now"><div class="pair"><span>{% for line, new in entry.lines_with_changes(before.get(k), p.data.get(k)) %}{% if new %}<mark>{{ model.show(k, line) or '–' }}</mark>{% else %}{{ line }}{% endif %}{{ '\n' if not loop.last }}{% endfor %}</span>{% if may_register() and p.data.get(k) %}<button type="button" class="link copy" hidden aria-label="Copy the new {{ model.label(k) }}">Copy</button>{% endif %}</div></td><td data-head="Changed by"><ol>{% for c in trail[k] %}<li><b>{{ c.user_name }}</b> <time datetime="{{ c.at }}">{{ c.at|local }}</time>{% if not loop.last %}<span>{{ model.show(k, c.new) or 'cleared' }}</span>{% endif %}</li>{% endfor %}</ol></td></tr>{% endfor %}</tbody></table>
+    <tbody>{% for k in p.to_upload %}<tr><th scope="row">{{ model.label(k) }}{% if k in allowed and k != 'overall_status' %}<a href="{{ url_for('main.edit_project', pid=p.id) }}#{{ k }}" aria-label="Correct {{ model.label(k) }}">Correct</a>{% endif %}</th><td data-head="At CERT">{{ model.show(k, before.get(k)) or '–' }}</td><td data-head="Now" class="now"><div class="pair"><span>{% for line, new in entry.lines_with_changes(before.get(k), p.data.get(k)) %}{% if new %}<mark>{{ model.show(k, line) or '–' }}</mark>{% else %}{{ line }}{% endif %}{{ '\n' if not loop.last }}{% endfor %}</span>{% if may_register() and p.data.get(k) %}<button type="button" class="link copy" hidden aria-label="Copy the new {{ model.label(k) }}">Copy</button>{% endif %}</div></td><td data-head="Changed by"><ol>{% for c in trail[k] %}<li><b>{{ c.user_name }}</b> <time datetime="{{ c.at }}">{{ c.at|local }}</time>{% if not loop.last %}<span>{{ model.show(k, c.new) or 'cleared' }}</span>{% endif %}</li>{% endfor %}</ol></td></tr>{% endfor %}</tbody></table>
     {% if finished and not closed %}<p>The audit is completed: update CERT, then close it.</p>{% endif %}</div>
-  {% if may_register() %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}"><button class="main">Mark as updated at CERT</button></form>{% elif not closed %}{{ finish() }}{% endif %}
+  {% if may_register() %}<form method="post" action="{{ url_for('main.cert', pid=p.id) }}">{{ m.token() }}<input type="hidden" name="version" value="{{ p.version }}"><button class="main">Mark as updated at CERT</button></form>{% elif not closed and not stopped %}{{ finish() }}{% endif %}
   {% elif closed %}
   <div><h2>Closed</h2><p>{{ 'Certificate ' ~ p.data.certificate_number if p.data.certificate_number else 'The certificate number is not filled in yet.' }}</p></div>
   {% if is_manager() %}<a class="button main" href="{{ reopen }}">Reopen for re-verification</a>{% endif %}
@@ -55,6 +68,7 @@
     <label>Certificate Reference Number<input name="certificate_number" value="{{ p.data.certificate_number }}" maxlength="300" autocomplete="off"></label><button name="do" value="close" class="main">Confirm and close</button></form></details>{% else %}{{ finish() }}{% endif %}
   {% endif %}
 </section>
+{% endif %}
 {% endif %}
 <div class="split">
   <div>

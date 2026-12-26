@@ -3,7 +3,7 @@
   --ink: #1b2430; --soft: #566272; --line: #d5dbe2; --edge: #aab4c0; --ground: #f4f6f8; --paper: #fff;
   --accent: #0d5a73; --accent-dark: #084357; --tint: #e0eff4; --sheet: #92d050; --head: #e9edf1;
   --blue: #2563b0; --blue-soft: #e6effa; --mark: #ffe27a;
-  --new: #ece2f8; --pending: #fff9d6; --closed: #d3edbf; --scheduled: #dce8f8; /* also in excel.py */
+  --new: #ece2f8; --pending: #fff9d6; --closed: #d3edbf; --scheduled: #dce8f8; --hold: #fbe0cc; --revoked: #dadde1; /* also in excel.py */
   --grid: #7b8794; --mark-line: #e0b400; --red: #ab2a1e; --red-soft: #fce8e5; --radius: 4px;
   font: 14.5px/1.45 "Plex", "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", sans-serif;
   color: var(--ink); background: var(--ground); accent-color: var(--accent);
@@ -110,7 +110,7 @@ button.link { border: 0; background: none; color: var(--accent); padding: .2rem 
 .tabs a:hover { border-color: var(--accent); }
 .tabs a[aria-current] { border-color: var(--accent-dark); box-shadow: inset 0 0 0 1px var(--accent-dark); font-weight: 650; }
 .tabs b { font-weight: 650; font-variant-numeric: tabular-nums; }
-.tabs .to_register { --dot-bg: var(--new); } .tabs .to_update { --dot-bg: var(--pending); } .tabs .scheduled { --dot-bg: var(--scheduled); } .tabs .closed { --dot-bg: var(--closed); }
+.tabs .to_register { --dot-bg: var(--new); } .tabs .to_update { --dot-bg: var(--pending); } .tabs .scheduled { --dot-bg: var(--scheduled); } .tabs .closed { --dot-bg: var(--closed); } .tabs .hold { --dot-bg: var(--hold); } .tabs .revoked { --dot-bg: var(--revoked); }
 .above { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.2rem; padding: .45rem .8rem; }
 .cols { margin-left: auto; display: flex; }
 .cols a { padding: .22rem .7rem; border: 1px solid var(--edge); color: var(--ink); text-decoration: none; }
@@ -118,12 +118,12 @@ button.link { border: 0; background: none; color: var(--accent); padding: .2rem 
 .cols a[aria-current] { background: var(--tint); color: var(--accent-dark); font-weight: 600; }
 
 /* overview */
-.tiles { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; }
+.tiles { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: .8rem; }
 .tiles a { display: flex; align-items: center; gap: .9rem; height: 100%; padding: .8rem 1rem; border: 1px solid var(--grid); border-radius: var(--radius); background: var(--paper); color: var(--ink); text-decoration: none; }
 .tiles a:hover { border-color: var(--accent-dark); box-shadow: inset 0 0 0 1px var(--accent-dark); }
 .tiles b { font-size: 2rem; font-weight: 650; line-height: 1; min-width: 2.4rem; text-align: center; font-variant-numeric: tabular-nums; }
 .tiles span { font-weight: 600; } .tiles small { font-weight: 400; color: #43505f; }
-.tiles .to_register a { background: var(--new); } .tiles .to_update a { background: var(--pending); } .tiles .closed a { background: var(--closed); }
+.tiles .to_register a { background: var(--new); } .tiles .to_update a { background: var(--pending); } .tiles .closed a { background: var(--closed); } .tiles .hold a { background: var(--hold); } .tiles .revoked a { background: var(--revoked); }
 .queue .scroll { margin: 0; border-color: var(--grid); border-radius: 0; }
 .queue .do { width: 1%; white-space: nowrap; }
 .queue .list th, .queue .list td { padding-block: .45rem; vertical-align: middle; }
@@ -131,7 +131,7 @@ button.link { border: 0; background: none; color: var(--accent); padding: .2rem 
 .count { font-weight: 500; color: var(--soft); }
 .jobs { display: grid; gap: .6rem; } .jobs h2, .jobs p { margin: 0; }
 .state { padding: .1rem .6rem; border: 1px solid var(--grid); border-radius: var(--radius); color: var(--ink); font-weight: 550; background: var(--paper); }
-.state.new { background: var(--new); } .state.pending { background: var(--pending); } .state.scheduled { background: var(--scheduled); } .state.closed { background: var(--closed); }
+.state.new { background: var(--new); } .state.pending { background: var(--pending); } .state.scheduled { background: var(--scheduled); } .state.closed { background: var(--closed); } .state.hold { background: var(--hold); } .state.revoked { background: var(--revoked); }
 
 /* stages: one colour each, the same everywhere */
 .stage { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; }
@@ -170,7 +170,9 @@ tr:hover a.row { text-decoration: underline; }
 .list tr.pending > * { background: var(--pending); }
 .list tr.scheduled > * { background: var(--scheduled); }
 .list tr.closed > * { background: var(--closed); }
-.list tr:is(.new, .pending, .scheduled, .closed):hover > * { filter: brightness(.97); }
+.list tr.hold > * { background: var(--hold); }
+.list tr.revoked > * { background: var(--revoked); }
+.list tr:is(.new, .pending, .scheduled, .closed, .hold, .revoked):hover > * { filter: brightness(.97); }
 .list tr > td.changed { background: var(--mark); }
 .tag { display: inline-block; font-size: .78rem; font-weight: 650; background: var(--blue); color: #fff; padding: 0 .4rem; border-radius: 4px; }
 .when.recent::before, .dot { content: ""; display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: #2f8f5b; margin-right: .4rem; }
@@ -196,6 +198,8 @@ tr.duplicate, .off { color: var(--soft); }
 .swatch.new { background: var(--new); border-color: #b79be0; }
 .swatch.pending { background: var(--pending); }
 .swatch.scheduled { background: var(--scheduled); border-color: #8fb1de; }
+.swatch.hold { background: var(--hold); border-color: #d99a6c; }
+.swatch.revoked { background: var(--revoked); border-color: #8d949d; }
 .swatch.closed { background: var(--closed); border-color: #8dbb68; }
 h1 + :is(section, .filters) { margin-top: 1rem; }
 .list.people tbody th { min-width: 7rem; }
@@ -222,7 +226,7 @@ main > .empty { background: var(--paper); border: 1px solid var(--line); border-
 .sheet .c-audit_type { min-width: 15rem; }
 .sheet :is(tbody th, .c-project_name) { position: sticky; left: 0; min-width: 15rem; }
 .sheet tbody th { z-index: 1; }
-.sheet tbody tr:not(.new, .pending, .scheduled, .closed) th { background: var(--paper); }
+.sheet tbody tr:not(.new, .pending, .scheduled, .closed, .hold, .revoked) th { background: var(--paper); }
 .sheet thead .c-project_name { z-index: 3; }
 
 /* one project */
@@ -260,6 +264,14 @@ div.changed { background: var(--mark); }
 .cert p.warn { color: #7a5a00; }
 .cert.to_register { border-left-color: #8a63c7; }
 .cert.to_update { border-left-color: var(--mark-line); }
+.cert.hold { border-left-color: #c9722f; background: var(--hold); }
+.cert.revoked { border-left-color: #6b727b; background: var(--revoked); }
+.cert:is(.hold, .revoked) p { color: var(--ink); }
+.cert .again { display: flex; flex-wrap: wrap; gap: .6rem 1rem; }
+.halt form { position: absolute; right: 0; z-index: 8; display: grid; gap: .6rem; width: min(24rem, 90vw); padding: 1rem; background: var(--paper); border: 1px solid var(--grid); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .16); }
+.halt form p { margin: 0; }
+.halt label { display: grid; gap: .25rem; }
+.halt label:has([type=radio]) { display: flex; align-items: baseline; gap: .5rem; }
 .cert h2, .cert p { margin: 0; }
 .cert p { color: var(--soft); }
 .was { border-collapse: collapse; margin: .5rem 0 0; background: var(--paper); }

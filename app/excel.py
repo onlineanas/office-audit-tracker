@@ -18,8 +18,8 @@ from .projects import clean_text
 MAX_ROWS, MAX_COLS, MAX_UNPACKED = 10_000, 100, 150 * 1024 * 1024
 
 
-# Row colours, the same as --new, --pending, --closed, --scheduled and --mark in static/style.css.
-FILLS = {k: PatternFill("solid", fgColor=c) for k, c in {"new": "ECE2F8", "pending": "FFF9D6", "closed": "D3EDBF", "scheduled": "DCE8F8", "changed": "FFE27A"}.items()}
+# Row colours, the same as --new, --pending, --closed, --scheduled, --hold, --revoked and --mark in static/style.css.
+FILLS = {k: PatternFill("solid", fgColor=c) for k, c in {"new": "ECE2F8", "pending": "FFF9D6", "closed": "D3EDBF", "scheduled": "DCE8F8", "hold": "FBE0CC", "revoked": "DADDE1", "changed": "FFE27A"}.items()}
 
 
 class ImportProblem(Exception):

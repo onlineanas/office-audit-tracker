@@ -20,7 +20,7 @@
     {"key": "auditor_names", "cert": true, "label": "Auditor Name(s) - Version wise", "type": "versions", "group": "Audit", "header": "Auditor Name(s) - Version wise", "hint": "Example: Version 1 - Name"},
     {"key": "auditing_period", "cert": true, "label": "Auditing Period", "type": "versions", "group": "Audit", "header": "Auditing Period", "calendar": "period", "hint": "Example: Version 1 - 01-07-2026 to 08-07-2026"},
     {"key": "report_status", "label": "Report Status", "type": "versions", "group": "Audit", "header": "Report Status", "calendar": "report", "tester_edit": true, "hint": "Example: Version 1 - 10-07-2026"},
-    {"key": "overall_status", "label": "Overall Status", "type": "choice", "group": "Audit", "header": "Overall Status", "options": ["Ongoing", "Completed"], "tester_edit": true},
+    {"key": "overall_status", "label": "Overall Status", "type": "choice", "group": "Audit", "header": "Overall Status", "options": ["Ongoing", "Completed", "On Hold", "Revoked"], "aliases": {"Hold": "On Hold", "On-Hold": "On Hold", "Revoke": "Revoked", "Dropped": "Revoked", "Cancelled": "Revoked", "Canceled": "Revoked", "Withdrawn": "Revoked"}, "tester_edit": true},
     {"key": "certificate_status", "label": "Certificate Status", "type": "suggest", "group": "Certificate, AMBAK and remarks", "header": "Certificate Status", "options": ["Not Issued", "Issued"]},
     {"key": "certificate_number", "label": "Certificate Reference Number", "type": "text", "group": "Certificate, AMBAK and remarks", "header": "Certificate Reference Number"},
     {"key": "ambak_status", "label": "AMBAK Platform Status", "type": "choice", "group": "Certificate, AMBAK and remarks", "header": "AMBAK Platform Status", "options": ["Not Included", "Added", "Finalized"]},

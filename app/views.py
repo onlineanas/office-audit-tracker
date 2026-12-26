@@ -15,7 +15,7 @@ from . import auth, backup, entry, excel, notices
 from .auth import MANAGERS, is_admin, is_manager, may_export, may_register, role_required
 from .config import save_config
 from .db import meta, now, set_meta, tx
-from .projects import AMBAK, FROM_CERT, NEW, NUMBER, Conflict, Duplicate, clean_text, mark_seen, tester_names
+from .projects import AMBAK, FROM_CERT, HALTED, NEW, NUMBER, STOPPED, Conflict, Duplicate, clean_text, mark_seen, tester_names
 
 bp = Blueprint("main", __name__)
 OPEN = {"main.login", "main.healthz", "main.favicon", "main.guide", "main.certificate", "static"}
@@ -195,7 +195,7 @@ def projects():
     views = [("", "All")]
     if not M().stages:
         views += [("to_register", "To register"), ("to_update", "Pending update"), ("at_cert", "Ongoing"), ("scheduled", "Scheduled"),
-                  ("ready", "Ready to close"), ("closed", "Closed")]
+                  ("ready", "Ready to close"), ("closed", "Closed"), ("hold", "On hold"), ("revoked", "Revoked")]
     if M().assign and g.user["role"] != "viewer":
         views.insert(1, ("mine", "Assigned to me"))
     views.append(("new", "Unread"))
@@ -329,6 +329,9 @@ def check_process(values, old, errors):
     if problem:
         errors.setdefault("auditing_period", problem)
     now_ = {**old, **values}
+    status, was = values.get("overall_status", old.get("overall_status")), old.get("overall_status")
+    if status != was and {status, was} & set(STOPPED):
+        errors.setdefault("overall_status", "Use Resume on the project's page." if was in STOPPED else "Use Hold or revoke on the project's page, so the reason is kept.")
     if values.get(AMBAK) == "Finalized" != old.get(AMBAK) and not now_.get(NUMBER):
         errors.setdefault(AMBAK, "Enter the AMBAK number before closing the project.")
 
@@ -421,7 +424,7 @@ def project(pid):
     log_event("Viewed project", f"#{pid} {M().title(p['data'])}")
     return render_template("project.html", p=p, entry=entry, following=next_in_line(pid) if request.args.get("done") else None, history=history, fresh=fresh, allowed=editable(p), notes=notes(p["data"]),
                            missing=M().missing(p["data"]), follow_up=follow_up(p["data"]), rows=entry.versions(p["data"]),
-                           trail=trail, before=before, moved=entry.changed_versions(before, p["data"]))
+                           trail=trail, before=before, moved=entry.changed_versions(before, p["data"]), stopped=stopped(p, rows))
 
 
 @bp.route("/projects/<int(max=2147483647):pid>/edit", methods=["GET", "POST"])
@@ -434,6 +437,9 @@ def edit_project(pid):
     current = {**p["data"], "stage": p["stage"], "tester_ids": p["tester_ids"], "version": p["version"]}
     if request.method == "GET":
         again = request.args.get("reverify") and set(M().version_keys) <= allowed
+        if again and p["data"].get("overall_status") in STOPPED and p["data"].get(AMBAK) != "Finalized":
+            flash("The project is on hold or revoked. Resume it first.", "error")
+            return redirect(url_for("main.project", pid=pid))
         return form_page(p, M().next_version(current) if again else current, {}, again=again)
     known = {f["key"] for f in M().fields} | {"stage", "testers"}
     raw, wrong = entry.read(M(), request.form, p["data"])
@@ -511,6 +517,9 @@ def cert(pid):
     if p["archived"] or not request.form.get("version", "").isdecimal() or len(request.form["version"]) > 9:
         abort(400, "Reload the page and try again.")
     version = int(request.form["version"])
+    if p["data"].get("overall_status") in STOPPED and p["data"].get(AMBAK) != "Finalized" and (request.form.get("do") or not p["data"].get(NUMBER)):
+        flash("The project is on hold or revoked. Resume it first.", "error")
+        return redirect(url_for("main.project", pid=pid))
     if request.form.get("do") == "finish":
         return finish(p, version)
     if request.form.get("do") == "close":
@@ -550,6 +559,51 @@ def next_in_line(pid):
                 if r["id"] != pid:
                     return text, r
     return None
+
+
+@bp.post("/projects/<int(max=2147483647):pid>/status")
+@role_required(*MANAGERS)
+def set_status(pid):
+    """Put a project on hold, revoke it when the client drops it, or resume it. The reason is added to the remarks."""
+    p, do = get_project(pid), request.form.get("do")
+    to = {"hold": "On Hold", "revoke": "Revoked", "resume": "Ongoing"}.get(do)
+    was = p["data"].get("overall_status")
+    back = redirect(url_for("main.project", pid=pid))
+    reason = " ".join(clean_text(request.form.get("reason", "")).split())
+    if not to or p["archived"]:
+        abort(400, "Choose whether to put the project on hold or to revoke it.")
+    if p["data"].get(AMBAK) == "Finalized":
+        problem = "This project is closed. Reopen it for a re-verification first."
+    elif to == was or (do == "resume" and was not in STOPPED):
+        problem = f"The project is already {'running' if do == 'resume' else to.lower()}."
+    elif not reason and do != "resume":
+        problem = "Give the reason, so that everyone can see why."
+    elif len(reason) > 500:
+        problem = "Keep the reason under 500 characters."
+    else:
+        said = "Resumed" if do == "resume" else to
+        line = f"{said} ({date.today():%d-%m-%Y}){': ' + reason if reason else ''}"
+        remarks, problem = M().clean_value(M().by_key["remarks"], "\n".join(filter(None, (p["data"].get("remarks"), line))))
+    if problem:
+        flash(problem, "error")
+        return back
+    try:
+        M().update(g.db, g.user, pid, p["version"], {"overall_status": to, "remarks": remarks})
+    except Conflict:
+        flash("Someone else changed this project just now. Check it and try again.", "error")
+        return back
+    log_event({"hold": "Put project on hold", "revoke": "Revoked project", "resume": "Resumed project"}[do], f"#{pid}: {reason}")
+    flash({"hold": "The project is on hold.", "revoke": "The project is revoked. It stays in the list and in the Excel sheet.", "resume": "The project is running again."}[do])
+    return back
+
+
+def stopped(p, history):
+    """(who, when, why) for a project on hold or revoked."""
+    if p["data"].get("overall_status") not in STOPPED:
+        return None
+    last = next((c for c in history if c["field"] == "overall_status"), None)
+    found = re.findall(r"^(?:On Hold|Revoked) \([\d-]+\): (.+)$", p["data"].get("remarks") or "", re.M)
+    return last and last["user_name"], last and last["at"], found[-1] if found else ""
 
 
 def finish(p, version):
@@ -614,7 +668,8 @@ def calendar():
     # NEW is fixed text; every value is bound.
     sql = ("SELECT e.*, json_extract(p.data,'$.project_name') name, json_extract(p.data,'$.client_name') client, p.start_date, "
            f"{NEW} AS waiting "
-           "FROM events e JOIN projects p ON p.id=e.project_id WHERE p.archived=0 AND e.date BETWEEN ? AND ?")  # nosec B608
+           "FROM events e JOIN projects p ON p.id=e.project_id "
+           f"WHERE p.archived=0 AND NOT {HALTED} AND e.date BETWEEN ? AND ?")  # nosec B608
     params = [weeks[0][0].isoformat(), weeks[-1][-1].isoformat()]
     if mine:
         sql += " AND EXISTS(SELECT 1 FROM project_testers t WHERE t.project_id=p.id AND t.user_id=?)"
