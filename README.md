@@ -259,6 +259,7 @@ Your data and backups stay until you delete the data folder yourself. Only when 
 | `http_redirect_port` | 8080 | Sends `http://` visitors to the secure address; 0 turns it off |
 | `hostnames` | [] | Extra names or IPs for the certificate |
 | `session_idle_hours` | 8 | Sign out after this long without use |
+| `sign_in_question` | after_failures | A small sum at sign-in: `after_failures` (2 wrong tries), `always` or `off`. Also under **Users and roles** |
 | `password_min` | 8 | Shortest password someone may choose, 8 to 64. Also under **Users and roles** |
 | `viewers_export` | false | `true` lets the role Viewer export to Excel |
 | `security_notices` | admin | Who sees users, settings, exports, backups, sign-ins and errors of others under Notifications: `admin`, or `all`. IP addresses and the names typed in failed sign-ins stay with admins |

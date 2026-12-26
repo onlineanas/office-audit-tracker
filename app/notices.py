@@ -9,14 +9,14 @@ from .projects import AMBAK, NUMBER, mark_seen
 KINDS = {"projects": "Project updates", "cert": "CERT updates", "users": "Users and settings", "files": "Excel and backups",
          "signins": "Sign-ins and errors"}
 PRIVATE = ("users", "files", "signins")
-USERS = ("Added user", "Changed user", "Reset password", "Changed own password", "Changed password rule", "Added field", "Changed field", "Hid field",
+USERS = ("Added user", "Changed user", "Reset password", "Changed own password", "Changed sign-in rules", "Added field", "Changed field", "Hid field",
          "Showed field again", "Changed backup settings")
 FILES = ("Checked an import", "Exported to Excel", "Exported activity log", "Backed up", "Daily backup", "Downloaded a backup")
 # These are in the project history, with the values, or only tidy someone's own list. Every other event in the log is an entry.
 ELSEWHERE = ("Added project", "Edited project", "Moved project", "Archived project", "Restored project", "Closed project", "Entered AMBAK number",
              "Marked as updated at CERT", "Marked as ready to close", "Put project on hold", "Revoked project", "Resumed project", "Marked all changes as seen", "Marked all notifications as read",
              "Removed read notifications")
-ROUTINE = ("Signed in", "Signed out", "Daily backup")       # listed, but not counted as unread
+ROUTINE = ("Signed in", "Signed out", "Sign-in question", "Daily backup")       # listed, but not counted as unread
 PAGE = 50
 
 

@@ -191,8 +191,42 @@ def _count_failure(con, key, limit, t):
                 (key, fails, t, until))
 
 
-def verify(con, username, password):
-    """Return ('ok', user), ('wrong', None) or ('locked', None).
+# A small sum slows down simple scripts. It is asked, kept and checked here; the page never holds the answer.
+WORDS = ("one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty").split()
+ASK_AFTER, QUESTION_SECONDS = 2, 300
+
+
+def _needs_question(con, keys, t):
+    mode = current_app.config["CFG"]["sign_in_question"]
+    if mode != "after_failures":
+        return mode == "always"
+    rows = [con.execute("SELECT fails,last_at FROM login_guard WHERE key=?", (k,)).fetchone() for k in keys]
+    return any(r and r["fails"] >= ASK_AFTER and t - r["last_at"] < LOCK_SECONDS for r in rows)
+
+
+def new_question(con, username=""):
+    """(id, text) when this address or name has to answer one, else None. The name need not exist."""
+    t = time.time()
+    if not _needs_question(con, ("ip:" + (request.remote_addr or "?"), "u:" + username.casefold()[:100]), t):
+        return None
+    a, b, qid = secrets.randbelow(20) + 1, secrets.randbelow(9) + 1, secrets.token_urlsafe(16)
+    with tx(con):
+        con.execute("DELETE FROM questions WHERE made_at < ?", (t - QUESTION_SECONDS,))
+        con.execute("INSERT INTO questions VALUES(?,?,?,?)", (qid, a + b, g.device_id, t))
+    return qid, f"What is {WORDS[a - 1]} plus {WORDS[b - 1]}?"
+
+
+def _answered(con, qid, answer, t):
+    """True, False for a wrong answer, or None when there is nothing to judge: no answer, or a used or expired question."""
+    row = con.execute("DELETE FROM questions WHERE id=? RETURNING answer,device_id,made_at", (qid[:64],)).fetchone()     # works once
+    answer = answer.strip()
+    if not row or not answer or t - row["made_at"] > QUESTION_SECONDS or row["device_id"] != g.device_id:
+        return None
+    return answer.isascii() and answer.isdecimal() and len(answer) < 4 and int(answer) == row["answer"]
+
+
+def verify(con, username, password, qid="", answer=""):
+    """Return ('ok', user), ('wrong', None), ('locked', None), or ('ask', None) and ('sum', None) for a question not answered or answered wrongly.
 
     Unknown and disabled accounts take the same time and give the same answer as a wrong password.
     """
@@ -201,6 +235,15 @@ def verify(con, username, password):
         t = time.time()
         if _locked(con, ukey, t) or _locked(con, ikey, t):
             return "locked", None
+        if _needs_question(con, (ukey, ikey), t):       # before the password, which is not looked at unless the sum is right
+            right = _answered(con, qid, answer, t)
+            if right is None:
+                return "ask", None
+            if not right:
+                with tx(con):
+                    _count_failure(con, ukey, MAX_FAILS, t)
+                    _count_failure(con, ikey, MAX_IP_FAILS, t)
+                return "sum", None
         user = con.execute("SELECT * FROM users WHERE username=? AND active=1", (username,)).fetchone()
         good = check_password_hash(user["password_hash"] if user else _dummy_hash, password)
         with tx(con):

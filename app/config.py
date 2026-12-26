@@ -18,6 +18,7 @@ DEFAULTS = {
     "backup_time": "13:00",         # daily, in this computer's time
     "backup_keep": 30,
     "backup_second_folder": "",     # e.g. "E:\\TrackerBackups" or a network drive
+    "sign_in_question": "after_failures",   # a small sum at sign-in: "after_failures", "always" or "off"
     "password_min": 8,              # shortest password someone may choose; 8 or more
     "viewers_export": False,        # whether the role Viewer may export to Excel
     "security_notices": "admin",    # who sees everyone's events in the notifications: "admin" or "all"
@@ -57,6 +58,8 @@ def load_config(folder: Path) -> dict:
     cfg = {**DEFAULTS, **{k: v for k, v in stored.items() if k in DEFAULTS}}
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(cfg["backup_time"])):
         raise ConfigError('config.json: backup_time must look like "13:00"')
+    if cfg["sign_in_question"] not in ("after_failures", "always", "off"):
+        raise ConfigError('config.json: sign_in_question must be "after_failures", "always" or "off"')
     if type(cfg["viewers_export"]) is not bool:
         raise ConfigError("config.json: viewers_export must be true or false")
     if cfg["security_notices"] not in ("admin", "all"):

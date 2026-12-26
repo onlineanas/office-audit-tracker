@@ -1006,8 +1006,8 @@ def test_the_shortest_password_is_a_setting(browser, app, folder):
     assert "At least 8 characters" in text(v.get("/password"))
     assert v.post("/password", {"old": PW, "new": "teal-ox7", "again": "teal-ox7"}).status_code == 302
     for bad in ("7", "65", "", "x", "-9", "9999"):
-        assert "8 to 64" in text(boss.post("/users/password-rule", {"password_min": bad})), bad
-    boss.post("/users/password-rule", {"password_min": "14"})
+        assert "8 to 64" in text(boss.post("/users/sign-in-rules", {"password_min": bad, "sign_in_question": "off"})), bad
+    boss.post("/users/sign-in-rules", {"password_min": "14", "sign_in_question": "after_failures"})
     assert json.loads((folder / "config.json").read_text())["password_min"] == 14
     v = browser()
     assert v.login("vik", "teal-ox7").status_code == 302                    # an existing password keeps working

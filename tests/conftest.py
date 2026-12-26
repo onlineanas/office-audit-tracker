@@ -38,7 +38,16 @@ class Browser:
         return self.c.post(url, data=data, base_url=BASE, environ_overrides={"REMOTE_ADDR": self.ip}, follow_redirects=follow, **kw)
 
     def login(self, name, pw=PW):
-        return self.post("/login", {"username": name, "password": pw}, page="/login")
+        r = self.post("/login", {"username": name, "password": pw, **self.sum(self.get("/login"))}, page="/login")
+        if r.status_code == 401 and "enter your password again" in r.get_data(as_text=True):     # the name has to answer, not the address
+            r = self.post("/login", {"username": name, "password": pw, **self.sum(r)}, page="/login")
+        return r
+
+    @staticmethod
+    def sum(page):
+        """The answer to the question on a sign-in page, as a person would give it."""
+        found = re.search(r'name="question" value="([^"]+)">\s*<label>What is (\w+) plus (\w+)\?', page.get_data(as_text=True))
+        return {"question": found[1], "answer": str(sum(auth.WORDS.index(w) + 1 for w in found.groups()[1:]))} if found else {}
 
 
 def text(resp):

@@ -76,17 +76,19 @@ def login():
     if g.user:
         return redirect("/")
     if request.method == "GET":
-        return render_template("login.html", next=request.args.get("next", ""))
+        return render_template("login.html", next=request.args.get("next", ""), question=auth.new_question(g.db))
     name, pw = request.form.get("username", "").strip(), request.form.get("password", "")
-    result, user = auth.verify(g.db, name, pw) if name and len(pw) <= 200 else ("wrong", None)
+    result, user = auth.verify(g.db, name, pw, request.form.get("question", ""), request.form.get("answer", "")) if name and len(pw) <= 200 else ("wrong", None)
     if result != "ok":
         g.log_user = auth.masked_name(g.db, name) if name else None
-        locked = result == "locked"
-        log_event("Sign-in blocked" if locked else "Sign-in failed",
-                  "Too many wrong passwords" if locked else "Wrong username or password", "blocked" if locked else "failed")
-        error = ("Too many wrong attempts. Wait 5 minutes and try again." if locked
-                 else "That username and password do not match.")
-        return render_template("login.html", error=error, username=name, next=request.form.get("next", "")), 429 if locked else 401
+        event, detail, outcome, error, code = {
+            "locked": ("Sign-in blocked", "Too many wrong passwords", "blocked", "Too many wrong attempts. Wait 5 minutes and try again.", 429),
+            "ask": ("Sign-in question", "Asked before looking at the password", "ok", "Answer the question and enter your password again.", 401),
+            "sum": ("Sign-in failed", "Wrong answer to the question", "failed", "The answer to the question is not right. Try the new one.", 401),
+            "wrong": ("Sign-in failed", "Wrong username or password", "failed", "That username and password do not match.", 401)}[result]
+        log_event(event, detail, outcome)
+        return render_template("login.html", error=error, username=name, next=request.form.get("next", ""),
+                               question=None if result == "locked" else auth.new_question(g.db, name)), code
     g.log_user = user["username"]
     if user["must_change"] and user["temp_until"] and user["temp_until"] < time.time():
         log_event("Sign-in failed", "The one-time password has expired", "failed")
@@ -886,7 +888,7 @@ def users_page(error=None, shown=None):
     rows = g.db.execute("SELECT u.*, (SELECT COUNT(*) FROM project_testers t JOIN projects p ON p.id=t.project_id "
                         "WHERE t.user_id=u.id AND p.archived=0) AS n, (SELECT MAX(at) FROM activity a WHERE a.user_name=u.username "
                         "AND a.event='Signed in') AS last FROM users u ORDER BY u.active DESC, u.full_name COLLATE NOCASE").fetchall()
-    return render_template("users.html", rows=rows, error=error, shown=shown, help=auth.ROLE_HELP, roles=auth.roles, form=request.form, least=current_app.config["CFG"]["password_min"]), 400 if error else 200
+    return render_template("users.html", rows=rows, error=error, shown=shown, help=auth.ROLE_HELP, roles=auth.roles, form=request.form, questions=QUESTION, ask=current_app.config["CFG"]["sign_in_question"], least=current_app.config["CFG"]["password_min"]), 400 if error else 200
 
 
 @bp.post("/users/<int(max=2147483647):uid>/<any(save,reset):action>")
@@ -934,18 +936,24 @@ def user_action(uid, action):
     return redirect(url_for("main.users"))
 
 
-@bp.post("/users/password-rule")
+QUESTION = {"after_failures": "After 2 wrong tries", "always": "Always", "off": "Never"}
+
+
+@bp.post("/users/sign-in-rules")
 @role_required("admin")
-def password_rule():
-    """How long a new password has to be. Existing passwords keep working."""
-    least, cfg = request.form.get("password_min", ""), current_app.config["CFG"]
+def sign_in_rules():
+    """How long a new password has to be, and when to ask the question. Existing passwords keep working."""
+    least, ask, cfg = request.form.get("password_min", ""), request.form.get("sign_in_question", ""), current_app.config["CFG"]
+    if ask not in QUESTION:
+        return users_page("Choose when to ask the question.")
     if not least.isdecimal() or len(least) > 3 or not 8 <= int(least) <= 64:
         return users_page("The shortest password can be 8 to 64 characters.")
-    before, changed = cfg["password_min"], {"password_min": int(least)}
+    changed = {"password_min": int(least), "sign_in_question": ask}
+    said = [f"{n}: {cfg[k]} → {changed[k]}" for k, n in (("password_min", "shortest password"), ("sign_in_question", "question")) if cfg[k] != changed[k]]
     save_config(current_app.config["FOLDER"], changed)
     cfg.update(changed)
-    log_event("Changed password rule", f"shortest password: {before} → {least} characters")
-    flash(f"New passwords need at least {least} characters. Existing passwords keep working.")
+    log_event("Changed sign-in rules", ", ".join(said) or "nothing changed")
+    flash("Saved. Existing passwords keep working.")
     return redirect(url_for("main.users"))
 
 

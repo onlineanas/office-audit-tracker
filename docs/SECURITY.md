@@ -7,6 +7,7 @@ Version 1.0.2, tested 26 December 2026. The tests run with `python -m pytest`; t
 | Unauthorised access | Sign-in on every page; the server checks the role on every request | Every page and action opened without signing in and with each lower role. A new page without a permission test fails the build | Pass |
 | Staff changing what they may not | A viewer changes nothing and cannot export; HR cannot enter the AMBAK number or clear a change that CERT does not have; only admins reach users, fields and logs | Forged forms for forbidden actions and fields, for each role | Pass |
 | Password guessing | scrypt hashes; at least 8 characters, which an admin can raise; common passwords and digits alone refused; 5 failures lock the account for 5 minutes, 30 lock the address | Repeated wrong sign-ins, also from another address, and the time limit | Pass |
+| Simple guessing programs | A small sum after 2 wrong tries for that name or address. The server keeps the answer, takes it once within 5 minutes and checks it before the password. A wrong answer counts as a wrong try; an unanswered, used or expired question does not, and the password is not looked at. It is asked for made-up names too | Missing, wrong, reused, expired and borrowed answers, and requests sent without the page | Pass |
 | Finding valid usernames | Same answer for unknown and known names | Compared both answers | Pass |
 | Guide without sign-in | The page `How to use` is fixed text | Holds no client data, folder or version number; nothing else opens without signing in | Pass |
 | SQL injection | Values are bound, never pasted into SQL | Attack strings in sign-in, search, sort, filters, project fields and the log filter | Pass |
@@ -45,5 +46,6 @@ The workflow lets only these through, for these addresses and boxes. Any other m
 - The database and backups are not encrypted. Turn on BitLocker.
 - Someone who knows a username can keep that account locked by failing on purpose. An admin can see the address in the activity log.
 - Requests too broken to be read as HTTP are dropped by the web server and are not in the activity log. Page styles, icons and the health check are left out of it too.
+- The sum at sign-in is simple on purpose. It stops ready-made scripts, but a program written for this tracker can solve it. The limits of 5 wrong tries per account and 30 per address are the real protection.
 - There is no second sign-in factor. Keep the tracker off the internet.
 - The activity log is kept forever. At about 0.5 KB per request this is small, but decide how long the office wants to keep it.

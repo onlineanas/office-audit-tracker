@@ -24,10 +24,11 @@
     {% if model.assign %}<td class="num">{{ u.n }}</td>{% endif %}<td class="when">{{ u.last|local or 'Never' }}</td>
     <td>{% if u.id != g.user.id %}<form method="post" action="{{ url_for('main.user_action', uid=u.id, action='reset') }}">{{ m.token() }}<button>New password</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
 </table></div>
-<h2>Passwords</h2>
-<form method="post" action="{{ url_for('main.password_rule') }}" class="filters boxed">{{ m.token() }}
-  <label>Shortest password, in characters<input type="number" name="password_min" min="8" max="64" value="{{ least }}" required></label><button>Save</button>
-  <p class="quiet">Counts for passwords chosen from now on. Common passwords and digits alone are always refused.</p>
+<h2>Signing in</h2>
+<form method="post" action="{{ url_for('main.sign_in_rules') }}" class="filters boxed">{{ m.token() }}
+  <label>Shortest password, in characters<input type="number" name="password_min" min="8" max="64" value="{{ least }}" required></label>
+  <label>Ask a small sum<select name="sign_in_question">{% for k, t in questions.items() %}<option value="{{ k }}"{% if k == ask %} selected{% endif %}>{{ t }}</option>{% endfor %}</select></label><button>Save</button>
+  <p class="quiet">The length counts for passwords chosen from now on. Common passwords and digits alone are always refused. The sum slows down programs that guess passwords. After 5 wrong tries an account is locked for 5 minutes in any case.</p>
 </form>
 <h2>What each role can do</h2>
 <dl class="roles">{% for k, t in roles(model).items() %}<div><dt>{{ t }}</dt><dd>{{ help[k] }}</dd></div>{% endfor %}</dl>
