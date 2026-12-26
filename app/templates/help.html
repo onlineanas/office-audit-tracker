@@ -22,6 +22,8 @@
     <p><b>Pending update to CERT</b> on the Overview lists the changed projects. Choose <b>Review changes</b>. For each changed detail you see the value CERT has, the value now, who changed it and when. If a value is wrong, choose <b>Correct</b>, save, and you are back at the review. Make the same changes in the AMBAK portal, then choose <b>Mark as updated at CERT</b>. <b>History</b> keeps the first value and the correction, each with its name and time.</p></li>
   <li><b>Start a follow-up.</b> <span>{{ ROLES.manager }}</span>
     <p>Choose <b>Re-verification</b> on the project. A new version is ready with the type <b>{{ entry.KINDS[1] }}</b>. Give its auditors and start date, and correct the scope if it changed. The AMBAK number stays the same. The auditor then takes it to CERT as in step 4. Repeat for each version.</p></li>
+  <li><b>If the client stops the project.</b> <span>{{ ROLES.manager }} or {{ ROLES.auditor }}</span>
+    <p>Choose <b>Hold or revoke</b>, pick <b>On hold</b> or <b>Revoked</b> and write the reason. The project stays in the list and in the Excel sheet, with the reason in Remarks. If CERT knows the project, the auditor takes this to the portal as in step 4. <b>Resume project</b> continues it.</p></li>
   <li><b>Say that everything is fixed.</b> <span>{{ ROLES.manager }}</span>
     <p>Choose <b>All fixed, ready to close</b>. The project then appears under <b>Ready to close</b> on the auditor's Overview.</p></li>
   <li><b>Close it.</b> <span>{{ ROLES.auditor }} or {{ ROLES.manager }}</span>
@@ -47,6 +49,8 @@
   <div><dt><span class="state pending">Pending</span></dt><dd>Something changed after the last update at CERT. The changed boxes are darker. Remarks, overall status and the certificate do not count as a change for CERT.</dd></div>
   <div><dt><span class="state scheduled">Scheduled</span></dt><dd>The audit is planned and has not started.</dd></div>
   <div><dt><span class="state closed">Closed</span></dt><dd>Closed at CERT.</dd></div>
+  <div><dt><span class="state hold">On hold</span></dt><dd>Stopped for now. The reason is on the project page and in Remarks.</dd></div>
+  <div><dt><span class="state revoked">Revoked</span></dt><dd>Dropped by the client. It stays in the sheet.</dd></div>
   <div><dt><span class="state">Ongoing</span></dt><dd>White rows: registered, up to date at CERT and still open.</dd></div>
 </dl>
 

@@ -221,3 +221,20 @@ def test_users_of_an_older_version_are_kept_when_the_auditor_role_is_added(folde
     with pytest.raises(sqlite3.IntegrityError):
         con.execute("UPDATE users SET role='king'")
     con.close()
+
+
+def test_demo_data_has_every_state(folder):
+    """The made-up projects show what the app can do, with a believable history."""
+    from datetime import date
+
+    from app import create_app, demo
+    app = create_app(folder)
+    demo.fill(app)
+    con = db.connect(folder)
+    counts = app.config["MODEL"].upload_counts(con, date.today())
+    assert counts.pop("") == 50 and all(counts.values()), counts
+    assert con.execute("SELECT COUNT(DISTINCT substr(at,1,10)) FROM changes").fetchone()[0] > 20
+    assert con.execute("SELECT MAX(at) FROM changes").fetchone()[0] <= db.now()
+    text = " ".join(r[0] for r in con.execute("SELECT data FROM projects"))
+    assert "Not assigned" in text and "Version 3" in text and "2. " in text
+    con.close()

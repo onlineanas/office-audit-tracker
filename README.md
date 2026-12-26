@@ -13,6 +13,7 @@ A web app that replaces the Excel audit tracker. It runs on one office PC, and e
 - Keeps auditors, dates and report date for each audit version, and starts the next one for a re-verification
 - Keeps a changed project highlighted until the auditor marks it as updated at CERT
 - Notifications sorted by project updates, CERT updates, users and sign-ins; each person tidies only their own list
+- Puts a project on hold or marks it as revoked, with the reason; it stays in the list and in the sheet
 - Exports to the office's own Excel template with nothing added; colours and added fields come as a separate export
 - Imports the existing Excel file, or cells pasted from Excel, and shows problems before saving anything
 - Searches everything while you type: every field, including auditors, AMBAK number, address, scope and remarks
@@ -175,6 +176,7 @@ Date boxes follow the browser's language. If they show month first, set the brow
 4. **Pending update to CERT** lists projects changed since the last update, with the old and new values, who changed them and when. **Correct** opens that detail for editing and returns to the review. Update CERT, then choose **Mark as updated at CERT**. A change made after you opened the page stays marked.
 5. **All fixed, ready to close** tells the auditor that a project is finished.
 6. **Close project**: confirm the final scope and enter the certificate number. A later re-verification opens the project again.
+7. **Hold or revoke**: when the client pauses or drops a project, choose which and write the reason. Overall Status becomes `On Hold` or `Revoked`, and the reason with its date is added to Remarks. The auditor is asked to update CERT if the project is registered. **Resume project** continues it.
 
 Several representatives or auditors share one cell of the office sheet. The tracker writes them like this and reads them back:
 
@@ -185,9 +187,11 @@ Several representatives or auditors share one cell of the office sheet. The trac
 | Colour | Meaning |
 |---|---|
 | Violet row | New, no AMBAK number yet |
-| Yellow row | Pending update to CERT. The changed details are a darker yellow. This shows over blue and green. Remarks, overall status, the certificate and the AMBAK columns do not count |
+| Yellow row | Pending update to CERT. The changed details are a darker yellow. This shows over blue and green. Remarks, the certificate and the AMBAK columns do not count, and overall status only when a project is stopped or resumed |
 | Blue row | Scheduled: Audit Progress is Not Started. A new project stays blue until its start date |
 | Green row | Closed: AMBAK Platform Status is Finalized |
+| Orange row | On hold. Yellow shows first while CERT does not know yet |
+| Grey row | Revoked. Yellow shows first here too |
 
 The colours are set in `app/static/style.css` and `app/excel.py`.
 

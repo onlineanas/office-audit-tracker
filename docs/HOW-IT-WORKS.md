@@ -35,15 +35,16 @@ One office computer runs the tracker. Everyone else opens it in a browser. Nothi
 | 4. Review | Auditor | Sees both values, who changed them and when; corrects them if needed; updates the portal; marks it | White again |
 | 5. Follow-up | HR or auditor | Adds the next version with its auditors and dates. The AMBAK number stays. Then step 4 again | Yellow |
 | 6. Close | HR or auditor | Final scope and certificate number; closed in the portal too | Green |
+| Hold or revoke | HR or auditor | The client paused or dropped it: the reason is kept in Remarks and step 4 follows. It stays in the sheet and can be resumed | Orange on hold, grey revoked |
 
 ## Roles
 
 The server checks the role on every request. Hiding a button is only for comfort.
 
-| | Admin | Auditor | HR | View only |
+| | Admin | Auditor | HR | Viewer |
 |---|---|---|---|---|
 | See and search projects | ✓ | ✓ | ✓ | ✓ |
-| Add, edit, follow up, close, import | ✓ | ✓ | ✓ | |
+| Add, edit, follow up, hold, revoke, close, import, export | ✓ | ✓ | ✓ | |
 | Enter the AMBAK number, mark as updated at CERT | ✓ | ✓ | | |
 | Users, added fields, archive, activity log, backups | ✓ | | | |
 
@@ -66,6 +67,8 @@ There are two records, and neither can be changed or deleted in the app:
 - **History**, per project: who changed which detail, when, the old and the new value.
 - **Activity log**, for admins: sign-ins, pages opened, changes, refused actions, with IP address, browser and device.
 
+**Notifications** show the same events sorted by kind. Someone who marks one as read or removes it changes only their own list; the two records stay complete. Sign-ins, roles, settings and errors of other people are shown to admins only, unless `security_notices` is changed.
+
 Projects are archived, never deleted.
 
 ## Excel
@@ -82,6 +85,8 @@ At every start and once a day, the tracker copies the database, checks that the 
 
 - The connection is encrypted. The tracker makes its own certificate, so a browser warns until the computer trusts it.
 - Passwords are stored only as scrypt hashes. They cannot be read back, not even by an admin.
+- Passwords need at least 8 characters; an admin can ask for more. Common ones and digits alone are refused.
+- After two wrong tries the sign-in page also asks a small sum. The server makes it, keeps the answer and checks it before it looks at the password. It slows simple programs down; a program written for this page could solve it, so the locks below matter more.
 - Five wrong passwords lock the account for five minutes; thirty from one address lock the address.
 - Someone who leaves is disabled, which ends their session at once.
 - It is meant for the office network. Do not open it to the internet.
@@ -130,6 +135,8 @@ The exact versions are fixed in `requirements.txt` with checksums, so a changed 
 | `app/projects.py` | Projects: saving, history, CERT state, search |
 | `app/entry.py`, `app/dates.py` | Reading and writing cells with several values, and dates |
 | `app/excel.py` | Export and import |
+| `app/notices.py` | Notifications, read from the history and the log |
+| `app/demo.py` | Made-up projects for trying the tracker |
 | `app/activity.py`, `app/backup.py`, `app/server.py` | Log, backups, web server and certificate |
 | `app/templates`, `app/static` | Pages, look and small scripts |
 | `installers` | Windows and Linux setup and their checks |
@@ -137,7 +144,7 @@ The exact versions are fixed in `requirements.txt` with checksums, so a changed 
 
 ### Tables
 
-`projects` holds the current details of each project as one JSON text, with its version number and the version CERT has. `changes` is the history, `activity` the log. Triggers in the database refuse to update or delete rows in both, and refuse to delete a project. `users`, `sessions` and `login_guard` belong to signing in; `custom_fields` holds fields added by an admin; `events` feeds the calendar.
+`projects` holds the current details of each project as one JSON text, with its version number and the version CERT has. `changes` is the history, `activity` the log. Triggers in the database refuse to update or delete rows in both, and refuse to delete a project. `users`, `sessions`, `login_guard` and `questions` (the sums, each used once) belong to signing in; `notices` holds only what each person marked as read or removed; `custom_fields` holds fields added by an admin; `events` feeds the calendar.
 
 What CERT does not have yet is worked out from the history: the values at the version that was last marked, compared with the present ones. Putting a value back removes the mark by itself.
 
