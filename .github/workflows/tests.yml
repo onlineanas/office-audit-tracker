@@ -30,6 +30,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Only looking changes nothing
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File installers\windows\install.ps1 -CheckOnly
+          if ($LASTEXITCODE -or (Test-Path "$env:ProgramFiles\AuditTracker") -or (Test-Path "$env:ProgramData\AuditTracker")) { exit 1 }
       - name: Install
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File installers\windows\install.ps1 -Unattended
@@ -78,13 +83,26 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
-      - run: sudo bash installers/linux/install.sh
+      - name: Broken package sources and no venv package, as on a neglected computer
+        run: |
+          echo "deb https://deb.parrot.sh/parrot lts main" | sudo tee /etc/apt/sources.list.d/broken.list
+          ! sudo apt-get update
+          sudo apt-get remove -yq python3-venv "python3.*-venv" || true
+      - run: |
+          sudo bash installers/linux/install.sh --check
+          test ! -e /opt/audit-tracker
+          sudo bash installers/linux/install.sh
       - run: |
           python3 installers/check_install.py https://localhost:8443 "$(sudo sed -n 's/^Password: //p' /var/lib/audit-tracker/FIRST-LOGIN.txt)"
       - name: Comes back after a crash
         run: |
           sudo systemctl kill -s KILL audit-tracker; sleep 8
           curl -fsk https://localhost:8443/healthz
+      - name: A failed upgrade leaves the running version alone
+        run: |
+          cp -r . /tmp/bad && echo "raise SystemExit(3)" >> /tmp/bad/app/server.py
+          ! sudo bash /tmp/bad/installers/linux/install.sh
+          sleep 3; curl -fsk https://localhost:8443/healthz
       - name: Upgrade keeps the data
         run: |
           sudo bash installers/linux/install.sh
@@ -95,11 +113,33 @@ jobs:
       - if: failure()
         run: sudo journalctl -u audit-tracker --no-pager | tail -50
 
+  # Containers have no systemd, so the tracker is started by hand there
+  other-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {image: "parrotsec/core"}
+          - {image: "debian:13", prepare: "apt-get update -q && apt-get install -yq python3 wget"}
+          - {image: "ubuntu:20.04", prepare: "apt-get update -q && apt-get install -yq python3 ca-certificates"}      # Python too old, no curl
+          - {image: "rockylinux:9"}
+          - {image: "fedora:latest", prepare: "dnf install -yq util-linux tar"}
+          - {image: "opensuse/leap:15.6", prepare: "zypper -nq install tar gzip"}
+          - {image: "archlinux:latest"}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install, use, install again, remove
+        env:
+          IMAGE: ${{ matrix.image }}
+          PREPARE: ${{ matrix.prepare }}
+        run: docker run --rm -e PREPARE -v "$PWD:/src:ro" "$IMAGE" bash /src/installers/linux/try_in_container.sh
+
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: docker compose up -d --build --wait
+      - run: sudo bash installers/linux/docker.sh
       - run: |
           python3 installers/check_install.py https://localhost:8443 "$(docker compose exec -T tracker sed -n 's/^Password: //p' /data/FIRST-LOGIN.txt)"
       - name: Data survives a rebuild

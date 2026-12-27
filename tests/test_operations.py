@@ -238,3 +238,20 @@ def test_demo_data_has_every_state(folder):
     text = " ".join(r[0] for r in con.execute("SELECT data FROM projects"))
     assert "Not assigned" in text and "Version 3" in text and "2. " in text
     con.close()
+
+
+def test_visitor_address_behind_a_web_server():
+    from app.server import real_visitor
+    seen = []
+    wrapped = real_visitor(lambda environ, start: seen.append(environ["REMOTE_ADDR"]))
+    for peer, header in (("127.0.0.1", "192.168.1.20"), ("127.0.0.1", "6.6.6.6, 192.168.1.20"),   # the visitor made up the first one
+                         ("192.168.1.30", "6.6.6.6"), ("127.0.0.1", "<script>"), ("127.0.0.1", "")):
+        wrapped({"REMOTE_ADDR": peer, "HTTP_X_FORWARDED_FOR": header}, None)
+    assert seen == ["192.168.1.20", "192.168.1.20", "192.168.1.30", "127.0.0.1", "127.0.0.1"]
+
+
+def test_linux_installer_never_needs_the_package_sources():
+    """A broken apt source on the computer stopped version 1.0.3. Only a bare system without any downloader may use it."""
+    text = (ROOT / "installers" / "linux" / "install.sh").read_text(encoding="utf-8")
+    before, rest = text.split("add_downloader() {", 1)
+    assert "apt-get" not in before + rest.split("\n}\n", 1)[1]

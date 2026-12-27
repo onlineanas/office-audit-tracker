@@ -25,12 +25,14 @@ A web app that replaces the Excel audit tracker. It runs on one office PC, and e
 
 Install it on **one** computer that stays switched on. Everyone else only needs a browser.
 
+**New to this? Follow the [step-by-step installation guide](docs/INSTALL-GUIDE.md).** It covers Windows, Linux, servers, Docker, VirtualBox, computers with little memory, and XAMPP or other web servers. You do not need a web server, a database, Python or Docker beforehand.
+
 ### Which way to choose
 
 | Way | Choose it when | Internet while installing | Starts with the computer |
 |---|---|---|---|
 | [Windows setup file](#windows-setup-file) | You have a normal Windows office PC. **Recommended** | No | Yes |
-| [Linux installer](#linux-installer) | You have an Ubuntu computer or server | Yes | Yes |
+| [Linux installer](#linux-installer) | You have a Linux computer or server | Yes | Yes |
 | [Docker](#docker) | The computer already runs Docker | Yes, for the first build | Yes, with Docker |
 | [By hand](#by-hand) | You want to try it, or to change the code | Yes | No |
 
@@ -38,22 +40,22 @@ Install it on **one** computer that stays switched on. Everyone else only needs 
 
 | | Windows setup file | Linux installer | Docker | By hand |
 |---|---|---|---|---|
-| System | Windows 10 or 11, 64-bit | Ubuntu 22.04 or 24.04, 64-bit | Docker with Compose 2 | Windows or Linux with Python 3.10 or newer |
+| System | Windows 10 or 11, 64-bit | 64-bit Linux: Ubuntu, Debian, Parrot, Fedora and others | Docker with Compose 2 | Windows or Linux with Python 3.10 or newer |
 | Rights | Administrator, once | `sudo` | Permission to run Docker | None |
-| Installed by itself | Python and all parts, included in the file | Python and all parts, downloaded | Python and all parts, downloaded | Nothing |
+| Installed by itself | Python and all parts, included in the file | Only what is missing: Python and the parts, downloaded | Python and all parts, downloaded | Nothing |
 
 For every way:
 
 | | Needed |
 |---|---|
-| Memory | 4 GB in the computer is plenty. The tracker itself uses about 70 MB, and more for a moment during a large export |
+| Memory | 4 GB in the computer is plenty, 1 GB is enough on a Linux server. The tracker itself uses about 60 MB, and about 210 MB while exporting 10,000 projects |
 | Disk | 1 GB free is a comfortable start. Add room for backups: 30 are kept, each as large as the data |
 | Network | A fixed address in the office network. Port **8443** for the tracker, port **8080** to forward `http://` visitors |
 | Internet | Not needed to run it. Nothing is sent out |
 | Browser | A current Chrome or Edge, on a computer or phone |
 
-**Tested:** Windows 11 on a real PC with Chrome and Edge; the Windows setup file and an upgrade on a clean Windows Server; the Linux installer on clean Ubuntu 22.04 and 24.04; Docker on Ubuntu 24.04. All were 64-bit Intel or AMD machines.
-**Not tested:** Windows 10, Debian, other Linux systems, ARM processors, Docker on Windows or Mac, Firefox and Safari. They may work.
+**Tested:** Windows 11 on a real PC with Chrome and Edge (version 1.0.3); the Windows setup file and an upgrade on a clean Windows Server; the Linux installer with its service on clean Ubuntu 22.04 and 24.04 and Debian 12, and in minimal containers of Parrot 7, Debian 13, Ubuntu 20.04, Rocky Linux 9, Fedora, openSUSE and Arch; Docker on Ubuntu 24.04. All were 64-bit Intel or AMD machines.
+**Not tested:** Windows 10, ARM processors, Docker on Windows or Mac, a real VirtualBox machine, Firefox and Safari. They may work.
 
 ### Windows setup file
 
@@ -81,12 +83,14 @@ For the ways below: green **Code** button → **Download ZIP**, then extract it.
 ### Linux installer
 
 1. Open a terminal in the extracted folder.
-2. Run `sudo bash installers/linux/install.sh`. It installs Python if needed, then the tracker, and starts it as a service.
+2. Run `sudo bash installers/linux/install.sh`. It looks at the computer first, adds only what is missing, installs the tracker and starts it as a service. Add `--check` to look without changing anything.
 3. It ends with the address, the username `admin` and a one-time password.
 4. Open the address in a browser. The first visit shows a certificate warning: choose **Advanced** → **Proceed**, or [remove the warning](#remove-the-browser-warning).
 5. Sign in and choose your own password.
 
-If the firewall `ufw` is on, the installer opens the two ports. With another firewall, open 8443 and 8080 yourself.
+It uses the system's Python if that is 3.10 or newer, otherwise a private copy. It does not use `apt` or other package sources, so a fault there does not stop it. If an upgrade fails, the earlier version is put back.
+
+If the firewall `ufw` or `firewalld` is on, the installer opens the two ports. With another firewall, open 8443 and 8080 yourself.
 
 | | Where |
 |---|---|
@@ -95,6 +99,8 @@ If the firewall `ufw` is on, the installer opens the two ports. With another fir
 | State and log | `systemctl status audit-tracker` and `journalctl -u audit-tracker` |
 
 ### Docker
+
+On Linux, `sudo bash installers/linux/docker.sh` does the steps below for you. By hand:
 
 1. In the extracted folder, create a file called `.env` with this computer's name and IP address, so that the certificate matches:
 
@@ -261,6 +267,7 @@ Your data and backups stay until you delete the data folder yourself. Only when 
 | `port` | 8443 | Address port. On Windows, run setup again after changing it, to update the firewall |
 | `https` | true | Keep on. Off sends passwords unprotected |
 | `http_redirect_port` | 8080 | Sends `http://` visitors to the secure address; 0 turns it off |
+| `behind_web_server` | false | `true` only when Apache or nginx on this computer passes visitors on, see the [guide](docs/INSTALL-GUIDE.md#h-with-xampp-apache-or-nginx) |
 | `hostnames` | [] | Extra names or IPs for the certificate |
 | `session_idle_hours` | 8 | Sign out after this long without use |
 | `sign_in_question` | after_failures | A small sum at sign-in: `after_failures` (2 wrong tries), `always` or `off`. Also under **Users and roles** |
@@ -279,6 +286,7 @@ The app can also follow stages, planning dates and assigned testers. They are of
 |---|---|
 | Page does not open on the tracker PC | Restart the PC, wait two minutes. Then look at `logs\app.log` in the data folder |
 | Opens on the PC but not on others | See [Let the office connect](#let-the-office-connect) |
+| The Linux installer stops | See the [guide](docs/INSTALL-GUIDE.md#when-something-goes-wrong). Running it again is safe |
 | Setup did not finish on Windows | Read `C:\ProgramData\AuditTracker-install.log`. The last lines name the reason. Running setup again is safe |
 | “Your connection is not private” | Expected until the computer trusts the tracker's own certificate, see [Remove the browser warning](#remove-the-browser-warning) |
 | The address with the PC's name does not open | Use the IP address instead |
@@ -305,6 +313,7 @@ GitHub Actions runs the tests on Windows and Linux, tries each installer on a cl
 
 For a new release, read `app/templates/help.html` through and correct it, raise the version there and in `app/config.py`, and push to `main`. The tests fail while the guide has an older version.
 
+- [Installation guide](docs/INSTALL-GUIDE.md)
 - [How it works](docs/HOW-IT-WORKS.md)
 - [Test cases by requirement](docs/TEST-CASES.md)
 - [Security test report](docs/SECURITY.md)

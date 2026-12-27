@@ -123,7 +123,26 @@ def _redirect_server(host, port, https_port):
     return httpd
 
 
+def real_visitor(app):
+    """Behind Apache or nginx on this computer, take the visitor's address from what that server adds.
+
+    Only the last address counts, which that server wrote itself, and only when the request came from this
+    computer. Anything a visitor writes into the header is ignored, so nobody can hide or lock out others.
+    """
+    def wrapped(environ, start_response):
+        if environ.get("REMOTE_ADDR") in ("127.0.0.1", "::1"):
+            last = environ.get("HTTP_X_FORWARDED_FOR", "").rsplit(",", 1)[-1].strip()
+            try:
+                environ["REMOTE_ADDR"] = str(ipaddress.ip_address(last))
+            except ValueError:
+                pass
+        return app(environ, start_response)
+    return wrapped
+
+
 def build_server(app, cfg, folder):
+    if cfg["behind_web_server"]:
+        app = real_visitor(app)
     server = wsgi.Server((cfg["host"], cfg["port"]), app, numthreads=32, timeout=10, request_queue_size=64,
                          server_name="tracker")
     server.max_request_header_size = 32 * 1024

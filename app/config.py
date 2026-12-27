@@ -6,13 +6,14 @@ import sys
 from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 
 DEFAULTS = {
     "host": "0.0.0.0",              # listen on the whole office network  # nosec B104
     "port": 8443,
     "https": True,
     "http_redirect_port": 8080,     # sends http:// visitors to https://; 0 turns it off
+    "behind_web_server": False,     # true when Apache or nginx on this same computer passes visitors on
     "hostnames": [],                # extra names or IPs to put in the certificate
     "session_idle_hours": 8,
     "backup_time": "13:00",         # daily, in this computer's time
@@ -60,8 +61,9 @@ def load_config(folder: Path) -> dict:
         raise ConfigError('config.json: backup_time must look like "13:00"')
     if cfg["sign_in_question"] not in ("after_failures", "always", "off"):
         raise ConfigError('config.json: sign_in_question must be "after_failures", "always" or "off"')
-    if type(cfg["viewers_export"]) is not bool:
-        raise ConfigError("config.json: viewers_export must be true or false")
+    for key in ("viewers_export", "behind_web_server"):
+        if type(cfg[key]) is not bool:
+            raise ConfigError(f"config.json: {key} must be true or false")
     if cfg["security_notices"] not in ("admin", "all"):
         raise ConfigError('config.json: security_notices must be "admin" or "all"')
     for key, low, high in (("port", 1, 65535), ("http_redirect_port", 0, 65535),

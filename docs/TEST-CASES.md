@@ -31,6 +31,8 @@ Each requirement from the specification, what is checked, and the automated test
 | 1.0.3 | Only the changed version is marked | The new line stands out, with a Copy button; newest change first on the Overview | `test_only_the_changed_version_is_marked` `test_the_newest_change_is_first_on_the_overview` |
 | 1.0.3 | On hold and revoked | Reason needed and kept in Remarks; waits for CERT if registered; no new version, number or closing while stopped; resumed; colours in list and sheet; read back from Excel | `test_a_project_on_hold_or_revoked` `test_resuming_gives_back_the_status_from_before` `test_a_project_stopped_before_it_was_registered` `test_stopped_projects_in_the_sheet` `test_import_understands_stopped_projects` |
 | 1.0.3 | Password length is a setting | 8 by default, 8 to 64; admins only; applies to new passwords | `test_the_shortest_password_is_a_setting` |
+| 1.0.4 | Installers look first and add only what is missing | Linux: broken package sources, old or missing Python, no internet, a broken new version, ports in use; the earlier version keeps running or is put back | `test_linux_installer_never_needs_the_package_sources` and the GitHub workflow `Tests` |
+| 1.0.4 | Behind Apache or nginx | The log keeps the visitor's real address; a made-up one is ignored | `test_visitor_address_behind_a_web_server` |
 | 1.0.3 | A sum at sign-in | After two wrong tries, also for unknown names; the answer is not in page, cookie or form; missing, wrong, used and expired answers refused before the password is looked at; requests without the page get no further; the lock still works; always and off; changing a password while signed in asks no sum | `test_asked_only_after_two_wrong_tries` `test_the_answer_is_nowhere_in_the_page` `test_missing_wrong_used_and_expired_answers` `test_a_direct_request_gets_no_further` `test_five_wrong_tries_still_lock` `test_always_and_off` `test_a_new_user_can_choose_a_password_while_the_sum_is_due` `test_changing_a_password_asks_no_sum_but_still_locks` |
 | 1.0.3 | Demo projects | Every state is present, with a history over several weeks | `test_demo_data_has_every_state` |
 | CERT | Planned or started | A new project needs one of them; started without a date gives a reminder | `test_a_new_project_is_planned_or_started` |
@@ -82,7 +84,7 @@ More: `test_roles_are_enforced_on_the_server` `test_role_change_applies_at_once`
 | 10,000 projects | `test_ten_thousand_projects_stay_quick`: on the build machine, list and search took about 0.1 seconds and a full export 2 to 3 seconds |
 | Upgrade keeps data | `test_data_from_version_1_0_is_upgraded` `test_users_of_an_older_version_are_kept_when_the_auditor_role_is_added` |
 | No office data in the repository | `test_template_holds_no_office_data` |
-| Install, use, crash, upgrade and uninstall on Windows Server, Ubuntu 22.04 and 24.04, and Docker | GitHub workflows `Tests` and `Setup file` |
+| Install, use, crash, upgrade and uninstall on Windows Server, Ubuntu 22.04 and 24.04, and Docker; install, use, repair and uninstall in containers of other Linux systems | GitHub workflows `Tests` and `Setup file` |
 
 ## Not tested automatically
 
