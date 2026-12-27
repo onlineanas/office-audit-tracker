@@ -60,7 +60,7 @@ try {
     $now = (Select-String '^VERSION = "(.+)"' (Join-Path $Source 'app\config.py')).Matches[0].Groups[1].Value
     $oldFile = Join-Path $App 'app\config.py'
     $was = if (Test-Path $oldFile) { (Select-String '^VERSION = "(.+)"' $oldFile).Matches[0].Groups[1].Value } else { '' }
-    Row 'Tracker' $(if ($was) { "version $was is installed, will become $now. Your data is kept" } elseif ($upgrade) { 'data from an earlier installation found, it is kept' } else { "not installed yet, version $now will be installed" })
+    Row 'Tracker' $(if ($was -and $was -eq $now) { "version $was is installed, will be checked and repaired. Your data is kept" } elseif ($was) { "version $was is installed, will become $now. Your data is kept" } elseif ($upgrade) { 'data from an earlier installation found, it is kept' } else { "not installed yet, version $now will be installed" })
     $have = ''
     if (Test-Path $Python) { try { $have = & $Python -c 'import platform, ssl, sqlite3; print(platform.python_version())' } catch { } }
     $bundle = Join-Path $Source "installers\windows\python.$PyVersion.nupkg"     # the setup file brings it along

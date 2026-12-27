@@ -86,7 +86,7 @@ jobs:
       - name: Broken package sources and no venv package, as on a neglected computer
         run: |
           echo "deb https://deb.parrot.sh/parrot lts main" | sudo tee /etc/apt/sources.list.d/broken.list
-          ! sudo apt-get update
+          if sudo apt-get update; then echo 'This should have failed'; exit 1; fi
           sudo apt-get remove -yq python3-venv "python3.*-venv" || true
       - run: |
           sudo bash installers/linux/install.sh --check
@@ -101,7 +101,7 @@ jobs:
       - name: A failed upgrade leaves the running version alone
         run: |
           cp -r . /tmp/bad && echo "raise SystemExit(3)" >> /tmp/bad/app/server.py
-          ! sudo bash /tmp/bad/installers/linux/install.sh
+          if sudo bash /tmp/bad/installers/linux/install.sh; then echo 'This should have failed'; exit 1; fi
           sleep 3; curl -fsk https://localhost:8443/healthz
       - name: Upgrade keeps the data
         run: |

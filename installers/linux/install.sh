@@ -57,7 +57,8 @@ row "Disk" "$FREE MB free, enough"
 
 WAS="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$APP/app/config.py" 2>/dev/null || true)"
 NOW="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "$SRC/app/config.py")"
-if [ -n "$WAS" ]; then row "Tracker" "version $WAS is installed, will become $NOW. Your data is kept"
+if [ -n "$WAS" ] && [ "$WAS" = "$NOW" ]; then row "Tracker" "version $WAS is installed, will be checked and repaired. Your data is kept"
+elif [ -n "$WAS" ]; then row "Tracker" "version $WAS is installed, will become $NOW. Your data is kept"
 elif [ -f "$DATA/tracker.db" ]; then row "Tracker" "data from an earlier installation found, it is kept"
 else row "Tracker" "not installed yet, version $NOW will be installed"; fi
 
